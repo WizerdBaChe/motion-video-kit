@@ -345,3 +345,85 @@ block_imports: child exit 1
 exit 1
 git status --short after the run: (clean: the controls left nothing behind)
 
+
+
+===== re-run at v1.1.0 review-fix head 52790061d8e454e317796ff6bc857c5aca5595d0: fresh clone, empty HOME/USERPROFILE/CLAUDE_CONFIG_DIR, numpy 2.5.2 via PYTHONPATH (machine has 2.2.6) =====
+The four blocked-dependency runs above were taken at 6cff6ae; the changes since then are docs, declared edits E15-E19 (text only) and the verify files, so they were not repeated (matplotlib is blocked as before: K6 70/80).
+
+motion-video-kit controls: python 3.12.7, kit reference-impl/ (Windows 11)
+packages: numpy 2.5.2, scipy 1.18.0, matplotlib 3.11.1, opencv-python-headless 4.12.0.88, pillow 12.3.0, playwright 1.62.0, OpenTimelineIO 0.18.1; ffmpeg on PATH: yes
+
+OK   K1 reference-impl bytes equal the recorded sums
+       expected: 155 files, 0 differ
+       got     : 155 files, 0 differ
+OK   K1-neg one appended byte in a temp copy is detected
+       expected: 1 file differs
+       got     : 1 file(s) differ
+OK   K2 filmkit selftest --smoke
+       expected: exit 0, 0 fail
+       got     : exit 0; selftest: 51 pass, 0 fail, 0 skipped; positive arms fired: 26 (2 s)
+OK   K3 filmkit_rules_selftest
+       expected: exit 0, 0 fail
+       got     : exit 0; filmkit_rules_selftest: 43 pass, 0 fail, 0 skipped; positive arms fired: 27 (14 s)
+OK   K3-neg rules file without the hype-ad film type
+       expected: non-zero exit (the selftest must notice)
+       got     : exit 1; filmkit_rules_selftest: 42 pass, 1 fail, 0 skipped; positive arms fired: 27
+OK   K4 timeline selftest
+       expected: exit 0, 0 fail
+       got     : exit 0; timeline selftest: 257 pass, 0 fail, 0 skipped; positive arms fired: 148 (30.2 s) (30 s)
+OK   K4-neg schema_version const changed to 2
+       expected: non-zero exit (the selftest must notice)
+       got     : exit 1; FAIL schema agreement valid: lyrics rhythm + music track [negative] FIRED: validator []; schema ['$.meta.schema_version: const']
+OK   K5 review selftest
+       expected: exit 0, 0 fail
+       got     : exit 0; review selftest: 113 pass, 0 fail; positive arms fired: 74 (254 s)
+OK   K5-neg refusal id INV-R4 renamed everywhere in review.py
+       expected: non-zero exit (the selftest must notice)
+       got     : exit 1; review selftest: 111 pass, 2 fail; positive arms fired: 72
+OK   K6 edit selftest
+       expected: exit 0, 0 fail
+       got     : exit 0; 81/81 controls hold (63 s)
+OK   K7 29 instrument selftests (known-true and known-false synthetic inputs)
+       expected: 29 exit 0
+       got     : 29 exit 0, 0 non-zero []
+       - avsync: exit 0: SELFTEST PASS
+       - beatgrid: exit 0: SELFTEST PASS
+       - bgswitch: exit 0: SELFTEST PASS
+       - blurdip: exit 0: SELFTEST PASS
+       - camflow: exit 0: SELFTEST PASS
+       - cutdrivers: exit 0: SELFTEST PASS
+       - density: exit 0: SELFTEST PASS
+       - domlayers: exit 0: SELFTEST PASS
+       - fidelity: exit 0: SELFTEST PASS
+       - flashwash: exit 0: SELFTEST PASS
+       - framebox: exit 0: SELFTEST PASS
+       - guidechar: exit 0: SELFTEST PASS
+       - measure_narrated: exit 0: SELFTEST PASS
+       - measure_product: exit 0: SELFTEST PASS
+       - measure_showreel: exit 0: SELFTEST PASS
+       - narrlock: exit 0: SELFTEST PASS
+       - phaselock: exit 0: SELFTEST PASS
+       - runsim: exit 0: SELFTEST PASS
+       - segments: exit 0: SELFTEST PASS
+       - segsim: exit 0: SELFTEST PASS
+       - preview: exit 0: ok  no plan -> duration 0 (page meta or on-screen error)
+       - screenlines: exit 0: SELFTEST PASS
+       - shapematch: exit 0: SELFTEST PASS
+       - sheets: exit 0: SELFTEST PASS
+       - shotstats: exit 0: selftest PASS
+       - springfit: exit 0: SELFTEST PASS
+       - subframe_render: exit 0: SELFTEST PASS
+       - swapgrey: exit 0: SELFTEST PASS
+       - variance: exit 0: variance selftest PASS
+OK   K7-neg phaselock selftest on a copy whose lock() always answers 'not locked'
+       expected: non-zero exit
+       got     : exit 1; KeyError: 'mean_phase_ms'
+OK   K8 worked example through tl.py validate --static / resolve / validate --timed
+       expected: exit 0 x3, 0 blocking rows
+       got     : exit [0, 0, 0], blocking ['0', '?', '0']
+OK   K8-neg the same example with the energy decision set outside its enum
+       expected: exit 2 (blocking row)
+       got     : exit 2; 1 blocking
+
+14 of 14 control rows OK
+done 0
