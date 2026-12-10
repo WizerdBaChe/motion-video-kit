@@ -5,7 +5,7 @@ patch = fix. Format after Keep a Changelog.
 
 ## [1.1.0] - 2026-12-10
 
-Refresh from the origin (skill, lab tools and design documents, worked example), a new minor because the tools
+Refresh from the origin (skill, lab tools and design documents; the worked example film is unchanged), a new minor because the tools
 gained capabilities. Origin commits read: `~/.claude` skill, the film lab and the works folder at their HEAD of
 2026-12-10 (the shas are in the release record, not in shipped text).
 
@@ -30,13 +30,23 @@ gained capabilities. Origin commits read: `~/.claude` skill, the film lab and th
 - Skill text: camera position (機位) meaning, QF-6 float rows, T01 and T21 scoping, the works-contract verbs
   (the contract tool itself is still not shipped), the reception step before the step-8 verdict.
 
+### Not shipped (read this before relying on them)
+
+- `effects.py`, `pagescan_feedback.py` and its labels, the reception check's isolated one-shot runner (automatic
+  `read` / `judge` needs it and calls a paid model, about US$0.3-1.5 per review; hand-written answers work), the
+  works-contract tool, and the `tools/work-structure/` selftest with its Q012 calibration pair.
+- A clean-home edit selftest prints 5 `[skip]` lines (ComfyUI, transcript x2, real media x2) and still says
+  "81/81": a skip is not a pass. Optional inputs: `LTM_REPO`, Windows OCR language packs, a SAPI voice.
+- numpy must be 2.5.2 or newer; the recorded runs used 2.5.2 supplied through PYTHONPATH because the machine's
+  installed 2.2.6 fails the screenlines selftest.
+
 ### Changed
 
 - Controls: 14 of 14 rows, numbers refreshed (timeline selftest 257, review 113, edit 81, filmkit smoke 51,
   155 shipped files). Every control now runs under an empty HOME with the work-structure library installed
   there, so none can read an installed `~/.claude`.
 - `verify/requirements.txt`: numpy 2.5.2 or newer (`screenlines.py --selftest` fails on numpy 2.2.6).
-- Declared edits E8 to E14 and new path tokens (spec section 9): optional third-party test media paths, the
+- Declared edits E8 to E19 and new path tokens (spec section 9): optional third-party test media paths, the
   one-shot runner folder (now overridable by `ONESHOT_LAB`, stubbed by the selftest), one session id removed.
 - The edit selftest's earlier failing-control behaviour is fixed at the origin (a failed control no longer ends or
   hides the run).

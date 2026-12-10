@@ -3,7 +3,7 @@ layer: cross-round instrument
 audience: builder
 status: active
 date: 2026-10-24
-origin: ~/.claude/outputs/motion-video-convergence-20261018/提案單_影片出片收斂_20261018.md (ruled 2026-10-18); user 2026-10-24 order and scope rulings (session ledger 2c5b9dda rows 1-3)
+origin: ~/.claude/outputs/motion-video-convergence-20261018/提案單_影片出片收斂_20261018.md (ruled 2026-10-18); user 2026-10-24 order and scope rulings (session ledger rows 1-3)
 ---
 
 # Convergence build: quality floor, product state table, required assets

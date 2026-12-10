@@ -59,12 +59,12 @@ playwright 1.62.0、OpenTimelineIO 0.18.1、ffmpeg 在 PATH。以上為 `verify/
 | 動手前先問使用者用途、受眾、能量；沒人可問時寫 `build/questions.md` | process only | `skills/motion-video/SKILL.md` 步驟 0 |
 | 每支片先定一個受眾、一個基調、一個底色 | process only（導演表只檢查格式，不判斷選得好不好） | `skills/motion-video/references/whole-film-rules.md` §1 |
 | 成品檔先驗證、通過才發佈檔名；失敗時保留前一版並標為過時 | 程式強制（exit 1 = 沒發佈新檔） | `tools/filmkit/render.py:55`（結束碼）、`:45`（匯入 `publish`）；`tools/filmkit/_fk/verify.py` |
-| 成品檔的容器、長度、畫面尺寸、像素格式與編碼、音訊在場（FK-R-1 至 5） | 程式強制（FAIL / blocking） | `tools/filmkit/_fk/judge.py:100`–`:111`（FK-R-1 與呼叫處），各檢查在同檔 `_duration` :130、`_geometry` :144、`_codec` :164、`_audio` :183 |
+| 成品檔的容器、長度、畫面尺寸、像素格式與編碼、音訊在場（FK-R-1 至 5） | 程式強制（FAIL / blocking） | `tools/filmkit/_fk/judge.py:100`–`:111`（FK-R-1 與呼叫處），各檢查在同檔 `_duration` :132、`_geometry` :146、`_codec` :166、`_audio` :185 |
 | 正式片（delivery-web）必須是作品庫開過的項目且掛載未過期（FK-R-18、FK-R-19） | 程式強制（blocking），需要原環境的作品契約目錄，乾淨環境下 skip | `tools/filmkit/selftest.py:2104` 驗證其行為 |
 | 響度只回報事實；對照平台目標要明示規則檔與目標名（FK-R-17） | 程式強制（info）；平台目標數字是規則檔裡有來源與 `review_when` 的主張 | `tools/filmkit_rules.json`；`tools/filmkit_rules_selftest.py` |
 | 片種清單（intro / hype / tour / showreel / explainer / profile reel）與規則檔一致 | 程式強制（rules selftest 比對 `film-types.md`） | `tools/filmkit_rules_selftest.py`；K3 / K3-neg |
 | 審片只有四類依據可以擋片：失敗清單、filmkit 列、產品真實性、重複出現的缺陷（INV-R4） | 程式強制（拒絕其他依據的 BLOCKER） | `tools/review/review.py:42`、`:589`；K5-neg |
-| 每一關最多 3 輪，之後帶著未結項目放行（INV-R6） | 程式強制（Refused） | `tools/review/review.py:39`、`:532` |
+| 每一關最多 3 輪，之後帶著未結項目放行（INV-R6） | 程式強制（Refused） | `tools/review/review.py:39`、`:533` |
 | 審片者不是製作者；判定首行寫 `reviewer:` | 部分：review.py 寫入判定檔首行，但不驗證真有第二個身分 | `tools/review/review.py:761`；`skills/motion-video/references/build-and-export.md` §3 |
 | 每次渲染後預設跑頁面掃描（pagescan：QF-6 含慢速待機浮動、QF-9、QF-10），只列「要你看」不擋；`--no-pagescan` 才關 | 程式強制（預設執行；結果是 look 列，不擋） | `tools/filmkit/render.py:83`、`:493`–`:501` |
 | 生成圖片素材要在導演表宣告生成路線（`gen_route`），且出處紀錄的 `params.gen_route` 與之相符（TV-25） | 程式強制（紀錄早於此欄位者只標 look） | `tools/timeline/_tl/validate_static.py:553` |
@@ -94,7 +94,12 @@ playwright 1.62.0、OpenTimelineIO 0.18.1、ffmpeg 在 PATH。以上為 `verify/
 - 不宣稱每支腳本都有自我測試：`compare.py`、`measure_arm.py`、`textcompare.py`、`make_beat_track.py`、`avio.py` 沒有 `--selftest`；
   隨附的 `evidence-and-instruments.md` 開頭寫「每支儀器有 --selftest」是原環境的敘述，以本節與 K7 的 29 支為準。
 - 不宣稱 K7-neg 證明所有儀器：突變版只針對 phaselock 一支，且它是以 `KeyError` 失敗（程式崩潰），不是斷言值改變；其餘 28 支沒有對應的突變版。
-- K6 沒有突變列；`edit/selftest.py` 印出「81/81 controls hold」，需要真實 ComfyUI 伺服器的那一項在沒有伺服器時的處理，紀錄裡沒有獨立的 skip 行。
+- K6 沒有突變列；`edit/selftest.py` 印出「81/81 controls hold」，但在乾淨 HOME 下那個數字不含需要外部輸入的控制項：乾淨 HOME 實跑印出 5 行 `[skip]`，即 ComfyUI 生成（`selftest.py:79`，連 `127.0.0.1:8188` 失敗）、F2-P4 與 F2-N3 逐字稿（`:226`／`:242`／`:247`，沒有 local-transcript-maker 或 SAPI 語音，印 NOT DONE）、F2-R1 真實素材（`:309`／`:320`）與 F1-R 真實影片（`:684`）。skip 不是通過；這幾項在本 repo 沒有被實跑。
+- 不宣稱素材閱讀卡的選用輸入可用：`LTM_REPO`（逐字稿）、Windows OCR 語言包（`tools/winocr.ps1`）、SAPI 語音都沒有隨附，也沒有在乾淨環境實跑過其逐字稿路徑。
+- 不宣稱未隨附的原環境工具可用：`effects.py`（SKILL.md 引用的效果登錄）、`pagescan_feedback.py` 與其標註檔、收片感受檢查的隔離執行器、作品契約工具 `works_contract.py` 都沒有隨附。收片感受檢查的自動 `read`／`judge` 要用該執行器並呼叫付費模型（每次審片約 US$0.3–1.5）；手寫答案檔的路徑由 `selftest_reception.py` 以 stub 驗證，真實執行器沒有跑過。
+- 不宣稱 `tools/work-structure/` 有自己的自我測試：origin 的 README 引用的 `selftest.py` 與 Q012 校準對沒有隨附；函式庫只由 review 與 timeline 的自我測試間接行使。
+- 控制項的網路：沒有對外連線；唯一的連線是對本機 `127.0.0.1:8188` 的 ComfyUI 探測（`reference-impl/tools/edit/selftest.py:76`–`:79`）。
+- 14 列的 K6 在擋掉 matplotlib 的那次是 70/80（素材閱讀卡的 10 項控制失敗；分母是 `selftest.py:869` 的 `len(RESULTS)`，即該次實際記錄到的控制數，所以比正常的 81 少 1，沒有逐項查明是哪一項沒有被記錄），見 `verify/fresh_clone_run.txt`。
 - 控制項在 `reference-impl/` 原地執行正向檢查（突變版才用暫存副本），並關閉 bytecode 寫入；`--full` 會在存在時讀取 `~/.claude` 下的作品契約工具，
   不存在就略過那幾項。乾淨 clone 的紀錄附 `git status` 以證明沒有留下檔案。
 - 導演表的時長：範例片的分鏡標題寫 57.5 s（導演表 `film.end`），渲染命令用 59.5 s（`build_showcase.py` 的 `--duration`，含片尾停留）；兩者的關係是片尾停留 2.0 s 之差，渲染時間以頁面的實際長度為準。

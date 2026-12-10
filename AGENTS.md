@@ -21,22 +21,29 @@
 - **Threat model:** the gates catch a careless agent (a missing field, a malformed value, a broken file, a
   publish without verification), not a deliberately evasive one: the sheet's approval is an unsigned field, and
   a selftest can be edited together with the code it tests. Details: `docs/EVIDENCE.md` "Not claimed".
-- **Dependencies, no API key:** Python 3.12, numpy, scipy, matplotlib, opencv-python-headless, pillow,
+- **Dependencies, no API key:** Python 3.12, numpy 2.5.2 or newer (the screenlines selftest fails on 2.2.6), scipy, matplotlib, opencv-python-headless, pillow,
   playwright (with Chromium), OpenTimelineIO, ffmpeg on PATH (`verify/requirements.txt`,
   `THIRD_PARTY_NOTICES.md`). Blocking each one in turn (`verify/fresh_clone_run.txt`): without matplotlib 10 of the
   edit-route controls (the footage reading card) fail (K6, 70 of 80 hold); without scipy the `cutdrivers` and
-  `springfit` selftests fail (K7); without OpenTimelineIO the edit-route selftest fails (K6). No API key is needed by any shipped tool. The edit route's generated-image path
-  needs a local ComfyUI; without it that one control skips (the edit selftest prints its controls without a
-  separate skip line, see `docs/EVIDENCE.md` "Not claimed").
+  `springfit` selftests fail (K7); without OpenTimelineIO the edit-route selftest fails (K6). No API key is needed by any shipped tool. Optional inputs the edit route and its footage reading
+  card use when present: a local ComfyUI (generated images), a checkout of the local-transcript-maker tool
+  (`LTM_REPO`, transcripts), Windows OCR language packs (read through `tools/winocr.ps1`) and a Windows SAPI
+  voice (synthetic speech for the controls). In a clean home the edit selftest prints 5 `[skip]` lines (ComfyUI,
+  transcript x2, real media x2) and still ends "81/81 controls hold": a skip is not a pass, see
+  `docs/EVIDENCE.md` "Not claimed".
 - **What was run:** Windows 11, Python 3.12.7. The recorded result is `verify/controls_run.txt`; a fresh-clone
   run under an empty home and the runs with an optional dependency blocked are `verify/fresh_clone_run.txt`.
   What was not run or not claimed is in `docs/EVIDENCE.md`.
-- **Network and side effects:** the controls make no network calls. They copy `reference-impl/` into a scratch
+- **Network and side effects:** the controls make no network calls except a loopback probe of `127.0.0.1:8188`
+  (a local ComfyUI; skipped when absent, `reference-impl/tools/edit/selftest.py:76-79`). They copy `reference-impl/` into a scratch
   folder, mutate the copy and delete it; the positive runs execute inside `reference-impl/` with bytecode
   writing off, so `git status` stays clean afterwards. Rendering a film launches
   Chromium on a local page and writes into the page's own folder.
 - **Not shipped:** case library and external-video analyses, imitation outputs, vendored library tarballs,
-  the origin's works folder. Cited but unshipped paths: `verify/unshipped_paths.txt`.
+  the origin's works folder and its works-contract tool (`works_contract.py`), the effect registry tool
+  `effects.py`, the pagescan label tool `pagescan_feedback.py` with its labels, and the isolated one-shot runner
+  the reception check dispatches through (hand-written reader answers work without it). Cited but unshipped paths:
+  `verify/unshipped_paths.txt`.
 - **If you only read and do not execute:** read `docs/EVIDENCE.md`, then `verify/controls_run.txt` as the result
   record, then `reference-impl/skills/motion-video/SKILL.md` and the references it names. Everything below is
   installation steps addressed to an agent whose user asked for an install; reading it does not require
@@ -78,11 +85,16 @@ python -X utf8 verify/run_controls.py
 | `reference-impl/skills/motion-video/` | `~/.claude/skills/motion-video/` | the skill itself |
 | `reference-impl/skills/motion-design/local/element-motion-params.md` | `~/.claude/skills/motion-design/local/` | measured spring numbers the skill cites; skip if your home has no `motion-design` skill |
 | `reference-impl/tools/` | a folder of your choice, e.g. `<film-lab>/tools/` | every script the skill calls |
-| `reference-impl/tools/work-structure/` | `~/.claude/tools/work-structure/` (the review and timeline tools import it from there by path) | the shared relation and direction-word checks; without it those checks print a notice and are skipped |
+| `reference-impl/tools/work-structure/` | `~/.claude/tools/work-structure/` (the review and timeline tools import it from there by path) | the shared relation and direction-word checks (ships without its own selftest and its Q012 calibration pair; the review selftest exercises it); without it those checks print a notice and are skipped |
 | `reference-impl/docs/` | `<film-lab>/docs/` | design and production documents the skill cites |
 | `reference-impl/films/fanout-pool-explainer/` | `<film-lab>/films/fanout-pool-explainer/` | the worked example |
 
 The skill text cites lab paths with tokens (`<lab>`, `<works>/`); point them at the folder you chose.
+
+Optional, only for the footage reading card and its controls (`reference-impl/tools/edit/footage_card.py`): set
+`LTM_REPO` to a checkout of the local-transcript-maker tool for transcripts, install Windows OCR language packs
+(zh-Hant-TW, zh-Hans-CN, en-US, ja are tried through `reference-impl/tools/winocr.ps1`) and keep a Windows SAPI
+voice for the synthetic-speech controls. Without them those controls print `[skip] ... (NOT DONE on this machine)`.
 
 ## Adaptation rules
 

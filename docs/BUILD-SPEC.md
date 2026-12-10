@@ -33,7 +33,7 @@ Components communicate through files in the film folder. A command that needs an
 ## 2. Director-sheet contract (normative; source: `docs/timeline-layer-psm.md`, schema `tools/timeline/film.timeline.schema.json`)
 
 - One file per film, in a folder named exactly `meta.film_id` (rule TV-1).
-- `decisions`: keys `film_type`, `audience`, `energy` (`calm|lively|hype`), `rhythm_source` (`narration|content`),
+- `decisions`: keys `film_type`, `audience`, `energy` (`calm|lively|hype`), `rhythm_source` (`narration|content|lyrics`),
   `remember_one`, `ground` (`#rrggbb`), `voice`, `presentation`, `purpose`, `shown_where`, ... Each is
   `{value, source: user|model|default, evidence}`. A decision left unset is reported as a note (`decisions unset: ...`)
   and does not block.
@@ -89,7 +89,7 @@ Components communicate through files in the film folder. A command that needs an
 | K3 | `filmkit_rules_selftest.py` | exit 0, 0 fail | K3-neg: rules file without the `hype-ad` film type -> non-zero |
 | K4 | `tools/timeline/selftest.py` | exit 0, 0 fail | K4-neg: schema `schema_version` const changed to 2 -> non-zero |
 | K5 | `tools/review/selftest.py` | exit 0, 0 fail | K5-neg: refusal id `INV-R4` renamed everywhere in review.py -> non-zero |
-| K6 | `tools/edit/selftest.py` | exit 0, all controls hold | built in |
+| K6 | `tools/edit/selftest.py` | exit 0, all controls hold (81/81). In a clean home it also prints 5 `[skip]` lines: ComfyUI (:79), transcript F2-P4/F2-N3 (:226/:242/:247), real media F2-R1 (:309/:320) and F1-R (:684); a skip is not a pass | built in |
 | K7 | 29 instrument `--selftest` | 29 exit 0 | K7-neg: phaselock `lock()` always answers not-locked -> non-zero |
 | K8 | worked example through `tl.py validate --static`, `resolve`, `validate --timed` | exit 0 x3, 0 blocking | K8-neg: `decisions.energy.value` set to `frantic` -> exit 2, 1 blocking |
 
@@ -101,7 +101,7 @@ each optional dependency blocked): `verify/fresh_clone_run.txt`.
 - **Folders.** The origin kept the skill under `~/.claude/skills/motion-video/` and the tools, docs and films in a
   lab folder. Method text cites the lab with tokens (`<lab>`, `<works>/`, `<prompt-shelf>`, `<arms-root>`,
   `<arms>/`, `<oneshot-lab>`, `<ltm-repo>`, `<survey-batch>/`, `<blender-shot-kit>`); decide where yours live and keep the tokens consistent.
-- **Dependencies.** `verify/requirements.txt`, Chromium via `playwright install chromium`, ffmpeg on PATH.
+- **Dependencies.** `verify/requirements.txt` (numpy 2.5.2 or newer: 2.2.6 fails the screenlines selftest; matplotlib is required by the footage card), optional `LTM_REPO`, Windows OCR language packs via `tools/winocr.ps1` and a SAPI voice for the footage-card controls, Chromium via `playwright install chromium`, ffmpeg on PATH.
 - **Works-contract folder.** `works_contract.py` of the origin (formal-item mounting; FK-R-18/19) is not shipped.
   Without it, use profile `lab-round`, or write your own contract and keep the same two rows.
 - **Fonts.** Formal films bundle their fonts with `@font-face`; the example bundles Noto Sans TC and IBM Plex Mono
@@ -134,7 +134,7 @@ applied with an expected hit count; a count that does not match stops the build.
 upper-case identifier derived from that name in one selftest (4 occurrences) -> `BOOK_V1`; two other private
 project names (3 and 4 occurrences) -> neutral descriptions.
 
-**Declared edits (single anchors, count 1 each; E1 to E14; E11 to E13 are 5 anchors):**
+**Declared edits (single anchors, count 1 each; E1 to E19; E11 to E13 are 5 anchors and E16 is 3 anchors):**
 
 | id | file | what changed |
 |---|---|---|
@@ -151,6 +151,11 @@ project names (3 and 4 occurrences) -> neutral descriptions.
 | E12 | `tools/review/selftest_reception.py` | the controls create an empty stub runner folder and point `ONESHOT_LAB` at it, so the two dry-run controls (which only check that the runner file exists and execute nothing) hold without the real runner (two anchors: the `os` import and the setup lines) |
 | E13 | `tools/review/selftest_reception.py` | the "outside the arm workspace" path of the audit control is written with a leading slash instead of an origin drive path, so the token rules do not strip what the audit reads |
 | E14 | `docs/agent-review-kbt-design.md` | a session id inside a user-ruling cell is dropped; the date and the quoted ruling are kept |
+| E15 | `docs/convergence-build-design.md` | a session-ledger id in a provenance line is dropped; the rows it named stay |
+| E16 | `skills/motion-video/references/build-and-export.md` | the private project name of an author-recorded explainer film (four places: a title, two folder names, one script folder) -> "author-recorded explainer"; the n=1 facts stay |
+| E17 | `skills/motion-video/SKILL.md` | the roster command of an origin tool the kit does not ship gets the note "(origin tool, not shipped)" |
+| E18 | `tools/review/checklists.json` | a private summary file name in a checklist's source note -> "the session summary" |
+| E19 | `tools/edit/README.md` | the control count in the selftest sentence is replaced by the v1.1.0 run's 81 |
 | E6 | `tools/timeline/selftest.py` | the control that expects a 40-hex commit id in a stamp is conditioned on a git checkout, so it holds in a plain source archive |
 
 **Derived file:** `films/fanout-pool-explainer/assets/research.md` is generated from the `research:` claim texts of the

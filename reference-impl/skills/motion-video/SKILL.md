@@ -97,7 +97,7 @@ state an unvalidated rule as a proven one.
    seams between sections are derived, never written; lab `docs/agent-review-kbt-design.md` §3), and **參考角色 K／工具箱** (`none` by default; a reused
    generator or component names its role K and the facet borrowed, and must match a
    `--toolbox` entry of `open`). Named moves: before writing motion intent, list the lab roster
-   (`python -X utf8 <lab>/tools/effects.py roster [--kind camera,transition,..]`;
+   (`python -X utf8 <lab>/tools/effects.py roster [--kind camera,transition,..]` (origin tool, not shipped);
    candidates = external names with what each says and what is free, no code) and take a move only when
    the script calls for it, built this film's own way (user 2026-11-29: 「不能完全照搬程式碼 因為需要確保創意」;
    CB-1). A lab round mounts it through the round's `inputs`, never by default. Show it to the user and wait for confirmation when a

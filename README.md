@@ -42,7 +42,7 @@
 
 ## 成品看得到什麼
 
-下面每一支都是用這套方法與工具做的完整影片截段，依用途分組。動圖是縮小版；完整 MP4 在 [release 頁面](https://github.com/WizerdBaChe/motion-video-kit/releases/latest)。
+下面每一支都是用這套方法與工具做的完整影片截段，依用途分組。動圖是縮小版；完整 MP4 在 [v1.0.0 release 頁面](https://github.com/WizerdBaChe/motion-video-kit/releases/tag/v1.0.0)（五支 MP4 附在該版；範例頁面與導演表未改，v1.1.0 沒有重新附檔）。
 （影片內的畫面文字多為繁體中文；片中的產品與公司是虛構或作者自己的作品；沒有真人。宣傳片畫面內有虛構帳號與平台縮寫（IG / YT / TH）的示意徽章，沒有第三方標誌圖樣。）
 
 <table>
@@ -178,14 +178,14 @@ flowchart LR
 
 **v1.1.0 新增**（完整清單見 [`CHANGELOG.md`](CHANGELOG.md)）：
 
-- **收片感受檢查**：`review.py reception`，讓不知道片子在講什麼的盲讀者回報「這支片實際傳達了什麼」，再和作者在導演表宣告的主題、故事、對象比對；也附 G0／G2／G3 的讀片清單（閱讀輔助，不擋片）。
+- **收片感受檢查**：`review.py reception`，讓不知道片子在講什麼的盲讀者回報「這支片實際傳達了什麼」，再和作者在導演表宣告的主題、故事、對象比對；也附 G0／G2／G3 的讀片清單（閱讀輔助，不擋片）。自動 `read`／`judge` 要用另一個未附的隔離執行器並呼叫付費模型（每次審片約 US$0.3–1.5）；手寫答案檔不需要它。
 - **錄屏與實拍素材進片**：`tools/edit/` 新增 `derive.py`（抽格與音訊）、`mix.py`（旁白混音）、`footage_card.py`（素材閱讀卡）。
 - **導演表**：生成圖片要宣告生成路線（`gen_route`，TV-25）、頁面型影片先核准導演稿再建、音樂 PV 的歌詞節奏與音軌。
 - **渲染後預設掃描頁面**：每次渲染後自動跑 pagescan，新增慢速待機浮動（QF-6）、可調門檻的 QF-9／QF-10；只列「要你看」，不擋片。
 - **共用函式庫** `tools/work-structure/`（關係檢查與方向詞），安裝到 `~/.claude/tools/work-structure/`（見 [`AGENTS.md`](AGENTS.md) 安裝表）。
 - 控制項全部在空的 HOME 下執行，14 列全過；`numpy` 需 2.5.2 以上。
 
-**v1.0.0 起就有**：
+**v1.0.0 起就有的部分**（括號內是這版重跑的數字，v1.0.0 當時是 201／45／43／16 項）：
 
 - **skill**：motion-video（路由與十步順序）＋ 五份方法文件（整片規則、片種、節奏轉場運鏡、建置與輸出、證據與儀器），加元件層動態參數表。
 - **導演表層**：`tools/timeline/`（`tl.py` validate / resolve / approve / view；257 項自我測試）。
@@ -213,8 +213,8 @@ flowchart LR
 - **儀器是篩子，不是評審**：量測儀器告訴你「換段有沒有落在節拍上」「畫面有沒有在動」；影片好不好看、有沒有打動人，沒有任何儀器判得了，要人看。哪些規則是程式強制、哪些只是流程規則，見 [`docs/EVIDENCE.md`](docs/EVIDENCE.md)。
 - **防粗心，不防刻意繞路**：閘門擋得住漏填的欄位、格式錯誤、檔案壞掉、沒走驗證就發佈；擋不住一個刻意規避的 agent（導演表的「已核准」是檔案裡的欄位，沒有簽章）。
 - **規則的證據有等級**：每條規則標明 user（使用者看片判斷）、measured（儀器在參考片上量到）、verified（盲測 A/B 移動了結果）或 unvalidated（量過但從未實測模仿）。不要把 unvalidated 的規則當成已證明的。
-- **相依套件不少**：Python 3.12 加 numpy、scipy、matplotlib、opencv-python-headless、pillow、playwright（含 Chromium）、OpenTimelineIO，以及 ffmpeg；清單與授權見 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。剪輯路線的生成素材需要本機 ComfyUI，未安裝時對應的測試回報 skip。
-- **公開版不含**：案例庫與外部影片的分析、模仿實驗輸出、廠商函式庫壓縮檔（GSAP、three.js 等需自行取得）、原環境的作品目錄。被引用但未附的路徑列在 [`verify/unshipped_paths.txt`](verify/unshipped_paths.txt)。
+- **相依套件不少**：Python 3.12 加 numpy（2.5.2 以上；舊版如 2.2.6 會讓 `screenlines` 自我測試失敗）、scipy、matplotlib（素材閱讀卡需要）、opencv-python-headless、pillow、playwright（含 Chromium）、OpenTimelineIO，以及 ffmpeg；清單與授權見 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。剪輯路線的生成素材需要本機 ComfyUI，素材閱讀卡另可用 local-transcript-maker（`LTM_REPO`）、Windows OCR 語言包與 SAPI 語音，沒有時對應的測試印 `[skip] ... NOT DONE`（乾淨 HOME 下 5 行；「81/81」不含這些的實際執行）。控制項除了對本機 ComfyUI `127.0.0.1:8188` 的探測外不連網。
+- **公開版不含**：案例庫與外部影片的分析、模仿實驗輸出、廠商函式庫壓縮檔（GSAP、three.js 等需自行取得）、原環境的作品目錄與作品契約工具、`effects.py`、`pagescan_feedback.py`（含其標註）、收片感受檢查的隔離執行器。被引用但未附的路徑列在 [`verify/unshipped_paths.txt`](verify/unshipped_paths.txt)。
 - **只在 Windows 11 + Python 3.12 實測**；macOS / Linux 沒有跑過。完整的 filmkit 自我測試有幾項需要原環境的作品契約目錄，乾淨環境下會回報「無法判定」，數字與原環境不同。
 - **成品影片的音軌**：公開的宣傳片與產品介紹 MP4 已移除音軌。
 - 更多限制與人工驗收清單：[`docs/DEVELOPER.md`](docs/DEVELOPER.md#限制)。

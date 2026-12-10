@@ -1,4 +1,5 @@
 motion-video-kit controls: python 3.12.7, kit reference-impl/ (Windows 11)
+note: the machine's installed numpy is 2.2.6 (screenlines selftest fails on it); numpy 2.5.2 below was supplied through PYTHONPATH (pip install --target), not installed system-wide
 packages: numpy 2.5.2, scipy 1.18.0, matplotlib 3.11.1, opencv-python-headless 4.12.0.88, pillow 12.3.0, playwright 1.62.0, OpenTimelineIO 0.18.1; ffmpeg on PATH: yes
 
 OK   K1 reference-impl bytes equal the recorded sums
@@ -12,25 +13,25 @@ OK   K2 filmkit selftest --smoke
        got     : exit 0; selftest: 51 pass, 0 fail, 0 skipped; positive arms fired: 26 (2 s)
 OK   K3 filmkit_rules_selftest
        expected: exit 0, 0 fail
-       got     : exit 0; filmkit_rules_selftest: 43 pass, 0 fail, 0 skipped; positive arms fired: 27 (18 s)
+       got     : exit 0; filmkit_rules_selftest: 43 pass, 0 fail, 0 skipped; positive arms fired: 27 (13 s)
 OK   K3-neg rules file without the hype-ad film type
        expected: non-zero exit (the selftest must notice)
        got     : exit 1; filmkit_rules_selftest: 42 pass, 1 fail, 0 skipped; positive arms fired: 27
 OK   K4 timeline selftest
        expected: exit 0, 0 fail
-       got     : exit 0; timeline selftest: 257 pass, 0 fail, 0 skipped; positive arms fired: 148 (36.5 s) (37 s)
+       got     : exit 0; timeline selftest: 257 pass, 0 fail, 0 skipped; positive arms fired: 148 (24.7 s) (25 s)
 OK   K4-neg schema_version const changed to 2
        expected: non-zero exit (the selftest must notice)
        got     : exit 1; FAIL schema agreement valid: lyrics rhythm + music track [negative] FIRED: validator []; schema ['$.meta.schema_version: const']
 OK   K5 review selftest
        expected: exit 0, 0 fail
-       got     : exit 0; review selftest: 113 pass, 0 fail; positive arms fired: 74 (170 s)
+       got     : exit 0; review selftest: 113 pass, 0 fail; positive arms fired: 74 (152 s)
 OK   K5-neg refusal id INV-R4 renamed everywhere in review.py
        expected: non-zero exit (the selftest must notice)
        got     : exit 1; review selftest: 111 pass, 2 fail; positive arms fired: 72
 OK   K6 edit selftest
        expected: exit 0, 0 fail
-       got     : exit 0; 81/81 controls hold (46 s)
+       got     : exit 0; 81/81 controls hold (48 s)
 OK   K7 29 instrument selftests (known-true and known-false synthetic inputs)
        expected: 29 exit 0
        got     : 29 exit 0, 0 non-zero []

@@ -304,7 +304,10 @@ w32-evidence-2026-10-10.md	other
 waiting/pool.json	other
 whole_1fps.png	other
 works_contract.py	origin-lab
-…\X01-campus-system-failures\錄音紀錄.md	other
+…\X01-author-recorded-explainer\錄音紀錄.md	other
 提案單_事件回饋疊層檢查表_20261207.md	origin-lab
 提案單_導演表故事型片欄位_20261207.md	origin-lab
 script_check.py	other
+design-axes-mount/works_contract.py	origin-lab
+tools/work-structure/selftest.py	origin-lab
+Q012 calibration pair (round-1 storyboard that must warn, round-2 that must not)	origin-lab

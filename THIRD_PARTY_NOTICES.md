@@ -1,6 +1,6 @@
 # Third-party notices
 
-Checked on 2026-11-10. Everything else in this repository is the author's own work (see `LICENSE`,
+Checked on 2026-12-10 (v1.1.0; the shipped third-party files are unchanged since v1.0.0). Everything else in this repository is the author's own work (see `LICENSE`,
 `LICENSE-DOCS`). Facts below were checked against the shipped files of `reference-impl/` and against the
 installed package metadata on the machine that produced `verify/controls_run.txt`.
 
@@ -51,9 +51,9 @@ from its project and check its licence yourself.
 | package | role | licence (as installed when the controls were run) |
 |---|---|---|
 | Python 3.12 | interpreter | PSF License |
-| numpy 2.5.2 | all measurement tools | BSD-3-Clause |
+| numpy 2.5.2 | all measurement tools; 2.5.2 or newer (the machine's installed 2.2.6 fails the `screenlines` selftest, so the recorded runs supplied 2.5.2 through PYTHONPATH, stated in each transcript) | BSD-3-Clause |
 | scipy 1.18.0 | two instruments (filters, statistics) | BSD-3-Clause |
-| matplotlib 3.11.1 | figures of some instruments | Matplotlib licence (PSF-based) |
+| matplotlib 3.11.1 | figures of some instruments; required by the footage reading card (`footage_card.py`) | Matplotlib licence (PSF-based) |
 | opencv-python-headless 4.12.0.88 | frame reading and image maths | Apache-2.0 (the wheel bundles FFmpeg libraries under LGPL-2.1+) |
 | pillow 12.3.0 | image composition | MIT-CMU (HPND) |
 | playwright 1.62.0 | drives Chromium for frame capture and README images | Apache-2.0 |
@@ -61,6 +61,15 @@ from its project and check its licence yourself.
 | OpenTimelineIO 0.18.1 | edit route (EDL / OTIO) | Apache-2.0 |
 | ffmpeg (on PATH) | encoding, probing, GIF cutting | LGPL-2.1+ or GPL-2+ depending on the build you install |
 | pytest 9.1.1 | not required by the controls | MIT |
+
+Optional tools the edit route and the footage reading card call when they are present; none is included and the
+controls print a skip line when one is absent:
+
+| tool | role | licence / terms |
+|---|---|---|
+| ComfyUI (local server at `127.0.0.1:8188`) | generated images for the edit route; the edit selftest only probes it | GPL-3.0 (as served by the project's repository on 2026-12-10); you run it yourself |
+| local-transcript-maker (checkout named by `LTM_REPO`) | transcripts for the footage reading card | the author's own public tool; its licence is in its own repository |
+| Windows OCR (`Windows.Media.Ocr`, read through `reference-impl/tools/winocr.ps1`) and a Windows SAPI voice | on-screen text of footage samples; synthetic speech for the controls | parts of the operating system, not redistributed here; language packs are installed by you |
 
 Versions are those present on the machine that produced the recorded run; other versions were not tested.
 

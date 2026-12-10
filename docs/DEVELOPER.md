@@ -121,11 +121,12 @@ README 的流程圖由 [`assets/flow.build.mjs`](assets/flow.build.mjs) 產生�
 
 ## 環境
 
-- **實測：** Windows 11、Python 3.12.7（需要 3.12 以上）、numpy 2.5.2、scipy 1.18.0、matplotlib 3.11.1、opencv-python-headless 4.12.0.88、pillow 12.3.0、playwright 1.62.0（`playwright install chromium`）、OpenTimelineIO 0.18.1、ffmpeg 在 PATH。
-- 不需要 API 金鑰、不需要網路（控制項不連網）。
+- **實測：** Windows 11、Python 3.12.7（需要 3.12 以上）、numpy 2.5.2（最低 2.5.2：`screenlines.py --selftest` 在 2.2.6 上失敗）、scipy 1.18.0、matplotlib 3.11.1（素材閱讀卡需要）、opencv-python-headless 4.12.0.88、pillow 12.3.0、playwright 1.62.0（`playwright install chromium`）、OpenTimelineIO 0.18.1、ffmpeg 在 PATH。
+- 不需要 API 金鑰。控制項不對外連線，唯一的連線是對本機 ComfyUI `127.0.0.1:8188` 的探測（`reference-impl/tools/edit/selftest.py:76-79`，連不上就跳過）。
 - `tools/timeline/` 只用標準庫；導演表的鎖檔是 Windows 的位元組鎖，Windows 優先。
 - 渲染需要能開 Chromium（無頭）；WebGL 頁面在沒有 GPU 的機器上沒有測過。
 - 剪輯路線的 ComfyUI 轉接器需要本機 ComfyUI 與模型檔；沒有時對應測試回報 skip。
+- 素材閱讀卡（`tools/edit/footage_card.py`）的選用輸入：local-transcript-maker 的檔案庫（環境變數 `LTM_REPO`，逐字稿）、Windows OCR 語言包（經 `tools/winocr.ps1` 讀）、Windows SAPI 語音（控制項用的合成語音）。沒有時對應控制項印 `[skip] ... (NOT DONE on this machine)`；乾淨 HOME 下 edit selftest 印 5 行 skip（ComfyUI 1、逐字稿 2、真實影片 2）後仍寫「81/81 controls hold」，skip 不等於通過。
 - 字型：範例頁面內嵌 Noto Sans TC 與 IBM Plex Mono 子集（OFL）；README 圖片的版面使用機器上裝的中文字型，沒有時字形不同、內容相同。
 
 ## 怎麼驗證
@@ -155,6 +156,7 @@ python -X utf8 verify/run_controls.py --write-sums   # reference-impl/ 有變時
 - 只在 Windows 11 + Python 3.12 實測；macOS / Linux 沒有跑。
 - 完整 filmkit 自我測試有幾項需要原環境的作品契約目錄，乾淨環境下 skip；通過數與原環境不同。
 - 剪輯路線的生成素材需要本機 ComfyUI；公開版只驗證 mock 轉接器與出處檢查。
+- 未附的原環境工具：作品契約工具（`works_contract.py`）、效果登錄工具 `effects.py`、pagescan 標註工具 `pagescan_feedback.py` 與其標註、收片感受檢查的隔離執行器（自動 read／judge 要用它並呼叫付費模型，每次審片約 US$0.3–1.5；手寫答案檔不需要）。
 - 五支成品影片只有說明動畫附原始頁面；其餘四支只提供成品。宣傳片與產品介紹的音軌已移除。
 - 被引用但未附的原環境路徑（案例庫、實驗輸出、外部影片分析、廠商函式庫）列在 [`verify/unshipped_paths.txt`](../verify/unshipped_paths.txt)。
 - 方法文件與設計文件內的證據行指向原環境的案例與回合紀錄，這些沒有隨附，所以那些行可讀但不能重跑。

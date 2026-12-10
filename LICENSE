@@ -1,6 +1,6 @@
 This repository is dual-licensed by content type.
 
-- Code — every `.py`, `.mjs` and `.ps1` file, the JSON schemas, rule files and example JSON data, the HTML
+- Code — every `.py`, `.mjs`, `.js` and `.ps1` file, the JSON schemas, rule files and example JSON data, the HTML
   page of the worked example film, and the program code of the acceptance controls — is licensed under the MIT
   License below.
 - Documentation and other content — Markdown files (skills, references, rules, specs, records), the

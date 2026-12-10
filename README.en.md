@@ -42,7 +42,7 @@ This kit separates thinking from making and leaves a checkable record at every s
 
 ## What it makes
 
-Each clip below is an excerpt of a complete film made with this method and these tools, grouped by use. The animations are reduced; full MP4s are on the [release page](https://github.com/WizerdBaChe/motion-video-kit/releases/latest). (On-screen text is mostly Traditional Chinese; products and companies in the films are fictional or the author's own work; no real people. The hype ad shows illustrative badges with fictional account names and platform abbreviations (IG / YT / TH), and no third-party logos.)
+Each clip below is an excerpt of a complete film made with this method and these tools, grouped by use. The animations are reduced; full MP4s are on the [v1.0.0 release page](https://github.com/WizerdBaChe/motion-video-kit/releases/tag/v1.0.0) (the five MP4s are attached to that release; the example page and director sheet are unchanged, so v1.1.0 does not re-attach them). (On-screen text is mostly Traditional Chinese; products and companies in the films are fictional or the author's own work; no real people. The hype ad shows illustrative badges with fictional account names and platform abbreviations (IG / YT / TH), and no third-party logos.)
 
 <table>
 <tr>
@@ -177,14 +177,14 @@ flowchart LR
 
 **New in v1.1.0** (full list in [`CHANGELOG.md`](CHANGELOG.md)):
 
-- **Reception check:** `review.py reception` has blind readers report what a finished film actually delivered, then compares that with the theme, story and audience the author declared in the director sheet; it also ships reading checklists for G0 / G2 / G3 (aids only, they never block).
+- **Reception check:** `review.py reception` has blind readers report what a finished film actually delivered, then compares that with the theme, story and audience the author declared in the director sheet; it also ships reading checklists for G0 / G2 / G3 (aids only, they never block). The automatic `read` / `judge` dispatch needs an isolated one-shot runner that is not shipped and calls a paid model (about US$0.3-1.5 per review); hand-written reader answers need neither.
 - **Footage into films:** `tools/edit/` gains `derive.py` (frames and audio), `mix.py` (narration mix) and `footage_card.py` (a reading card of a screen recording or camera take).
 - **Director sheet:** generated images declare their generation route (`gen_route`, TV-25); page-built films are approved from a director brief before they are built; lyric rhythm and a music track for music PVs.
 - **Page scan after every render:** now on by default; QF-6 lists a slow idle float, QF-9 / QF-10 thresholds are tunable. These are look rows, never blockers.
 - **Shared library** `tools/work-structure/` (relation checks, direction words), installed to `~/.claude/tools/work-structure/` (AGENTS.md install table).
 - Every control runs under an empty HOME, 14 of 14 rows; numpy 2.5.2 or newer.
 
-**Since v1.0.0 already:**
+**Already in v1.0.0** (numbers in brackets are this release's rerun; v1.0.0 had 201 / 45 / 43 / 16):
 
 - **Skill:** motion-video (router and the ten-step order) + five method documents (whole-film rules, film types, rhythm / transitions / camera, build and export, evidence and instruments) + the element-level motion-parameter table.
 - **Director-sheet layer:** `tools/timeline/` (`tl.py` validate / resolve / approve / view; 257 self-test checks).
@@ -212,8 +212,8 @@ flowchart LR
 - **Instruments are sieves, not judges:** they tell you whether a section change lands on the beat or whether the picture moves; whether the film is good or moving no instrument can rule on, and a person must watch. Which rules code enforces and which are process only: [`docs/EVIDENCE.md`](docs/EVIDENCE.md).
 - **Guards against carelessness, not against an evasive agent:** the gates stop missing fields, malformed values, a broken file and publishing without verification; they do not stop an agent that deliberately routes around them (the sheet's "approved" is a field in a file, unsigned).
 - **Rules carry an evidence tier:** user (the user judged it watching films), measured (an instrument read it on reference films), verified (a blinded A/B moved the result) or unvalidated (measured, never tested by imitation). Do not state an unvalidated rule as proven.
-- **Many dependencies:** Python 3.12 plus numpy, scipy, matplotlib, opencv-python-headless, pillow, playwright (with Chromium), OpenTimelineIO, and ffmpeg; list and licences in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The edit route's generated assets need a local ComfyUI; without it the matching test reports skip. No API key is needed.
-- **Not shipped:** case library and external-video analyses, imitation-experiment outputs, vendored library tarballs (GSAP, three.js and others must be obtained separately), the origin environment's works folder. Cited but unshipped paths are listed in [`verify/unshipped_paths.txt`](verify/unshipped_paths.txt).
+- **Many dependencies:** Python 3.12 plus numpy (2.5.2 or newer; 2.2.6 fails the `screenlines` selftest), scipy, matplotlib (required by the footage reading card), opencv-python-headless, pillow, playwright (with Chromium), OpenTimelineIO, and ffmpeg; list and licences in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The edit route's generated assets need a local ComfyUI, and the footage reading card can also use local-transcript-maker (`LTM_REPO`), Windows OCR language packs and a SAPI voice; without them the matching controls print `[skip] ... NOT DONE` (5 lines in a clean home, so "81/81" does not include running them). Apart from a loopback probe of the local ComfyUI at `127.0.0.1:8188` the controls make no network calls. No API key is needed.
+- **Not shipped:** case library and external-video analyses, imitation-experiment outputs, vendored library tarballs (GSAP, three.js and others must be obtained separately), the origin environment's works folder and its works-contract tool, `effects.py`, `pagescan_feedback.py` (with its labels) and the reception check's isolated runner. Cited but unshipped paths are listed in [`verify/unshipped_paths.txt`](verify/unshipped_paths.txt).
 - **Tested only on Windows 11 + Python 3.12;** macOS and Linux were not run. A few checks of the full filmkit selftest need the origin environment's works-contract folder and report "cannot determine" on a clean machine, so its counts differ from the origin's.
 - **Audio:** the published hype-ad and product-intro MP4s have their audio removed.
 - More limits and the manual acceptance list: [`docs/DEVELOPER.md`](docs/DEVELOPER.md).

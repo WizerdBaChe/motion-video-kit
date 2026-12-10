@@ -21,7 +21,7 @@ Start at AGENTS.md. Pin a release tag, not main (current: https://github.com/Wiz
 ## Run
 
 - [verify/run_controls.py](verify/run_controls.py): `python -X utf8 verify/run_controls.py`; two-sided controls, every row must say OK and print expected and actual values
-- [verify/requirements.txt](verify/requirements.txt): Python dependencies; also needs ffmpeg and Chromium (playwright)
+- [verify/requirements.txt](verify/requirements.txt): Python dependencies (numpy 2.5.2 or newer); also needs ffmpeg and Chromium (playwright)
 
 ## Reference implementation
 

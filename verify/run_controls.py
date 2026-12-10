@@ -22,9 +22,9 @@ deliberately broken copy, so a pass here cannot be a gate that never fires):
   K8   the worked example (films/fanout-pool-explainer): tl.py validate/resolve/validate on a temp copy gives
        0 blocking rows | the same copy with decisions.energy.value set to "frantic" (outside the schema enum)
        gives 1 blocking row (exit 2)
-Needs: Python 3.12, numpy, scipy, matplotlib, opencv-python-headless, pillow, playwright (+ chromium), OpenTimelineIO,
+Needs: Python 3.12, numpy 2.5.2 or newer (the screenlines selftest fails on 2.2.6), scipy, matplotlib, opencv-python-headless, pillow, playwright (+ chromium), OpenTimelineIO,
 ffmpeg and ffprobe on PATH. The mutants run on temp copies; the positive runs use reference-impl/ in place with
-bytecode writing off. The controls do not touch the network and run with an empty HOME / USERPROFILE /
+bytecode writing off. The controls make no network calls except a loopback probe of 127.0.0.1:8188 (local ComfyUI; skipped when absent) and run with an empty HOME / USERPROFILE /
 CLAUDE_CONFIG_DIR, so none reads ~/.claude (the full filmkit selftest, --full, looks for a works-contract tool
 under it and so always skips those checks here).
 """

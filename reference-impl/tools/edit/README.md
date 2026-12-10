@@ -153,7 +153,7 @@ mix.py <film> <plan.json> --out <wav>
 
 ## Controls
 
-`python -X utf8 tools/edit/selftest.py` (17 controls, about 90 s; the `# ---- F1` block adds 49 controls and a real-media one,
-about 60 s more): positive and negative for the provenance gate,
+`python -X utf8 tools/edit/selftest.py` (81 controls in the v1.1.0 run: the base block, the `# ---- F1` block and the footage-card block; optional
+live inputs skip with a `[skip]` line): positive and negative for the provenance gate,
 tamper detection, exact frame count, missing provenance, source-range overrun, beat alignment, cut recall, the
 ComfyUI graph; P8 generates one real image and is printed `[skip]` when the server is not running.

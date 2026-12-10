@@ -132,7 +132,7 @@ function demoTime(tf) {                  // film seconds since the demo started 
   when the film is narrated. Voice: Windows SAPI only as a stable test voice; a film a
   person will watch uses a TTS model, picked by checking the options current at the time
   (user r18: SAPI "太難聽").
-- Voice, author-recorded route (user 2026-10-28, X01 campus-system-failures; n=1 film): the
+- Voice, author-recorded route (user 2026-10-28, X01, an author-recorded explainer film; n=1 film): the
   author reads the script in takes; an abandoned ending is re-read in the next take and the
   old ending is cut. Steps:
   1. Speech recognition per take, with word timestamps.
@@ -148,8 +148,8 @@ function demoTime(tf) {                  // film seconds since the demo started 
      between takes, not absolute loudness.
   5. After joining, re-run recognition on the whole narration and check line by line that every
      kept line is present and whole at each cut point, not just the lines beside it.
-  Reference implementation: `<works>/explainers\X01-campus-system-failures\voice\_scripts\`
-  (`asr_batch.py`, `build_narration.py`); record: `…\X01-campus-system-failures\錄音紀錄.md`.
+  Reference implementation: `<works>/explainers\X01-author-recorded-explainer\voice\_scripts\`
+  (`asr_batch.py`, `build_narration.py`); record: `…\X01-author-recorded-explainer\錄音紀錄.md`.
   A filmkit narration-cut operation waits for a second author-recorded film (one case so far).
 - Cover (user 2026-09-29): a separately designed image, never a frame grabbed from the film.
   Only for YouTube, burn the cover into frame 0 (the platform's frame-0 thumbnail is an
@@ -158,7 +158,7 @@ function demoTime(tf) {                  // film seconds since the demo started 
 - YouTube upload text (YouTube Data API `videos` reference, checked 2026-10-28): title max 100 characters,
   description max **5000 UTF-8 bytes**, both without `<` `>`. Studio's counter shows characters, so a CJK
   description (3 bytes a character) reads "3200 / 5000" at 4956 bytes; budget about 1,666 CJK characters.
-  Count bytes in any generator (X01 kit: `<works>/films\campus-system-failures-explainer\_scripts\youtube_kit.py`,
+  Count bytes in any generator (X01 kit: `<works>/films\author-recorded-explainer\_scripts\youtube_kit.py`,
   which also emits chapters, SRT from the narration line times, and the cover).
 
 ## §3 Review loop [lab + reelmimic]
