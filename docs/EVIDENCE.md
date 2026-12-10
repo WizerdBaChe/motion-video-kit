@@ -22,7 +22,7 @@ playwright 1.62.0、OpenTimelineIO 0.18.1、ffmpeg 在 PATH。以上為 `verify/
 | K8 | 範例片經 `tl.py validate --static` / `resolve` / `validate --timed`：exit 0 x3，blocking 0 與 0 | K8-neg：`decisions.energy.value` 改成 `frantic`（不在 calm / lively / hype）：exit 2，1 blocking |
 
 **乾淨 clone 與相依套件封鎖（`verify/fresh_clone_run.txt`）：** 在空的 HOME、USERPROFILE、CLAUDE_CONFIG_DIR 下，clone 後（`6cff6ae`）執行控制項：14 of 14 OK，執行後 `git status` 乾淨；這台機器安裝的 numpy 是 2.2.6，所以 2.5.2 由 PYTHONPATH 提供（記在該檔第 2 行）。
-再各封鎖一個套件重跑（`block_imports.py` 的 PYTHONPATH 模式，以 `-I` 啟動的子程序不在封鎖範圍；每次的 `--probe` 兩行記在 `verify/fresh_clone_run.txt`）：封鎖 matplotlib → 13 of 14，K6 的 70 of 80 通過（edit 的素材閱讀卡 F2 有 10 項失敗）；封鎖 scipy → 13 of 14，K7 的 `cutdrivers` 與 `springfit` 兩支失敗；
+再各封鎖一個套件重跑（維護者的 control 資料夾裡 block_imports 工具的 PYTHONPATH 模式，以 `-I` 啟動的子程序不在封鎖範圍；每次的 `--probe` 兩行記在 `verify/fresh_clone_run.txt`）：封鎖 matplotlib → 13 of 14，K6 的 70 of 80 通過（edit 的素材閱讀卡 F2 有 10 項失敗）；封鎖 scipy → 13 of 14，K7 的 `cutdrivers` 與 `springfit` 兩支失敗；
 封鎖 OpenTimelineIO → 13 of 14，K6（edit selftest）失敗、沒有輸出控制項行數。所以 matplotlib、scipy 與 OpenTimelineIO 對各自的工具都不是選用（v1.0.0 時 matplotlib 對控制項是選用，本版素材閱讀卡之後不是）。opencv-python-headless、pillow、playwright 沒有逐一封鎖，沒有量。
 
 `--full` 另跑完整的 filmkit 自我測試（原環境 441 項，這個數字沿用原環境紀錄，本 repo 沒有重跑驗證；乾淨環境下需要作品契約目錄的檢查會回報 skip，所以數字不同，不計入）。

@@ -17,7 +17,7 @@ gained capabilities. Origin commits read: `~/.claude` skill, the film lab and th
   copied into a new findings skeleton).
 - Edit route: footage into films: `derive.py` (frames and audio from a registered screen recording or camera
   take), `mix.py` (narration mix), `footage_card.py` (a reading card of what is in a footage asset), and the
-  page helper `web/footage.js`.
+  page helper `tools/edit/web/footage.js`.
 - Timeline: `_tl/brief.py` (a director brief; page-built films are approved before they are built), `gen_route`
   for generated image assets (TV-25), lyric rhythm and a music track for music PVs, clip `covers` and the
   structure and direction-word checks (TV-23, TV-24).
