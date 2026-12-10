@@ -124,7 +124,7 @@
 把下面這段貼給 Claude Code（或其他能讀檔、跑 Python 的 agent）：
 
 ```text
-請讀 https://github.com/WizerdBaChe/motion-video-kit/tree/v1.0.0 的 AGENTS.md（固定用 v1.0.0 這個版本，不要用 main），照它的步驟：
+請讀 https://github.com/WizerdBaChe/motion-video-kit/tree/v1.1.0 的 AGENTS.md（固定用 v1.1.0 這個版本，不要用 main），照它的步驟：
 1. 先跑 verify/run_controls.py，把結果和 verify/controls_run.txt 對照後告訴我；
 2. 列出 docs/BUILD-SPEC.md 裡要對應到我環境的設定（資料夾、相依套件），等我確認；
 3. 確認後把 motion-video skill 與工具裝進我的 ~/.claude。
@@ -152,7 +152,7 @@ python -X utf8 reference-impl/tools/timeline/tl.py validate --static <複製出�
 ### 跑完整驗收
 
 ```text
-python -X utf8 verify/run_controls.py          # 約 4 分鐘；--full 另跑 filmkit 完整自我測試（約 10–20 分鐘）
+python -X utf8 verify/run_controls.py          # 約 10 分鐘；--full 另跑 filmkit 完整自我測試（約 10–20 分鐘）
 ```
 
 每一列印出「應有值」與「實際值」，故意弄壞的版本必須讓值改變。結果記錄在 [`verify/controls_run.txt`](verify/controls_run.txt)。
@@ -174,15 +174,24 @@ flowchart LR
 
 </details>
 
-## 這版有什麼（v1.0.0）
+## 這版有什麼（v1.1.0）
 
-首次公開，內容是：
+**v1.1.0 新增**（完整清單見 [`CHANGELOG.md`](CHANGELOG.md)）：
+
+- **收片感受檢查**：`review.py reception`，讓不知道片子在講什麼的盲讀者回報「這支片實際傳達了什麼」，再和作者在導演表宣告的主題、故事、對象比對；也附 G0／G2／G3 的讀片清單（閱讀輔助，不擋片）。
+- **錄屏與實拍素材進片**：`tools/edit/` 新增 `derive.py`（抽格與音訊）、`mix.py`（旁白混音）、`footage_card.py`（素材閱讀卡）。
+- **導演表**：生成圖片要宣告生成路線（`gen_route`，TV-25）、頁面型影片先核准導演稿再建、音樂 PV 的歌詞節奏與音軌。
+- **渲染後預設掃描頁面**：每次渲染後自動跑 pagescan，新增慢速待機浮動（QF-6）、可調門檻的 QF-9／QF-10；只列「要你看」，不擋片。
+- **共用函式庫** `tools/work-structure/`（關係檢查與方向詞），安裝到 `~/.claude/tools/work-structure/`（見 [`AGENTS.md`](AGENTS.md) 安裝表）。
+- 控制項全部在空的 HOME 下執行，14 列全過；`numpy` 需 2.5.2 以上。
+
+**v1.0.0 起就有**：
 
 - **skill**：motion-video（路由與十步順序）＋ 五份方法文件（整片規則、片種、節奏轉場運鏡、建置與輸出、證據與儀器），加元件層動態參數表。
-- **導演表層**：`tools/timeline/`（`tl.py` validate / resolve / approve / view；201 項自我測試）。
-- **渲染與驗片**：`tools/filmkit/`（`render.py`、`check.py`、`transform.py`、規則檔與 FK-R 規則列；smoke 45 項）。
-- **審片迴圈**：`tools/review/`（G0–G3；43 項自我測試）。
-- **剪輯路線**：`tools/edit/`（EDL / OTIO、素材出處紀錄；16 項控制）。
+- **導演表層**：`tools/timeline/`（`tl.py` validate / resolve / approve / view；257 項自我測試）。
+- **渲染與驗片**：`tools/filmkit/`（`render.py`、`check.py`、`transform.py`、規則檔與 FK-R 規則列；smoke 51 項）。
+- **審片迴圈**：`tools/review/`（G0–G3；113 項自我測試）。
+- **剪輯路線**：`tools/edit/`（EDL / OTIO、素材出處紀錄；81 項控制）。
 - **29 支量測儀器**，各自帶 `--selftest`（另有 5 支輔助或比較腳本沒有自我測試，見 [`docs/EVIDENCE.md`](docs/EVIDENCE.md)）。
 - **範例片**：`films/fanout-pool-explainer/`，含導演表、頁面與字型。
 - 驗收腳本 K1–K8，每一項印出正確版與故意弄壞版的兩個值。

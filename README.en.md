@@ -123,7 +123,7 @@ What each section of the sheet says is the film's contract:
 Paste this into Claude Code (or any agent that can read files and run Python):
 
 ```text
-Read AGENTS.md at https://github.com/WizerdBaChe/motion-video-kit/tree/v1.0.0 (pin v1.0.0, not main) and follow it:
+Read AGENTS.md at https://github.com/WizerdBaChe/motion-video-kit/tree/v1.1.0 (pin v1.1.0, not main) and follow it:
 1. Run verify/run_controls.py first and report how its result compares with verify/controls_run.txt;
 2. List the settings in docs/BUILD-SPEC.md that map onto my environment (folders, dependencies) and wait for my confirmation;
 3. After I confirm, install the motion-video skill and the tools into my ~/.claude.
@@ -151,7 +151,7 @@ You see `0 blocking` (plus 1 "need a look" row and a few info rows, none blockin
 ### Run the full acceptance
 
 ```text
-python -X utf8 verify/run_controls.py          # about 4 minutes; --full also runs the whole filmkit selftest (10-20 minutes)
+python -X utf8 verify/run_controls.py          # about 10 minutes; --full also runs the whole filmkit selftest (10-20 minutes)
 ```
 
 Every row prints the expected and the actual value; a deliberately broken version must change the value. The recorded run is [`verify/controls_run.txt`](verify/controls_run.txt).
@@ -173,15 +173,24 @@ flowchart LR
 
 </details>
 
-## What is in this release (v1.0.0)
+## What is in this release (v1.1.0)
 
-First public release:
+**New in v1.1.0** (full list in [`CHANGELOG.md`](CHANGELOG.md)):
+
+- **Reception check:** `review.py reception` has blind readers report what a finished film actually delivered, then compares that with the theme, story and audience the author declared in the director sheet; it also ships reading checklists for G0 / G2 / G3 (aids only, they never block).
+- **Footage into films:** `tools/edit/` gains `derive.py` (frames and audio), `mix.py` (narration mix) and `footage_card.py` (a reading card of a screen recording or camera take).
+- **Director sheet:** generated images declare their generation route (`gen_route`, TV-25); page-built films are approved from a director brief before they are built; lyric rhythm and a music track for music PVs.
+- **Page scan after every render:** now on by default; QF-6 lists a slow idle float, QF-9 / QF-10 thresholds are tunable. These are look rows, never blockers.
+- **Shared library** `tools/work-structure/` (relation checks, direction words), installed to `~/.claude/tools/work-structure/` (AGENTS.md install table).
+- Every control runs under an empty HOME, 14 of 14 rows; numpy 2.5.2 or newer.
+
+**Since v1.0.0 already:**
 
 - **Skill:** motion-video (router and the ten-step order) + five method documents (whole-film rules, film types, rhythm / transitions / camera, build and export, evidence and instruments) + the element-level motion-parameter table.
-- **Director-sheet layer:** `tools/timeline/` (`tl.py` validate / resolve / approve / view; 201 self-test checks).
-- **Render and check:** `tools/filmkit/` (`render.py`, `check.py`, `transform.py`, the rules file and FK-R rows; 45 smoke checks).
-- **Review loop:** `tools/review/` (G0-G3; 43 self-test checks).
-- **Edit route:** `tools/edit/` (EDL / OTIO, asset provenance; 16 controls).
+- **Director-sheet layer:** `tools/timeline/` (`tl.py` validate / resolve / approve / view; 257 self-test checks).
+- **Render and check:** `tools/filmkit/` (`render.py`, `check.py`, `transform.py`, the rules file and FK-R rows; 51 smoke checks).
+- **Review loop:** `tools/review/` (G0-G3; 113 self-test checks).
+- **Edit route:** `tools/edit/` (EDL / OTIO, asset provenance; 81 controls).
 - **29 measuring instruments**, each with `--selftest` (five more helper or comparison scripts have none; see [`docs/EVIDENCE.md`](docs/EVIDENCE.md)).
 - **Worked example:** `films/fanout-pool-explainer/` with its director sheet, page and fonts.
 - Acceptance script K1-K8; each row prints the correct value and the deliberately-broken value.

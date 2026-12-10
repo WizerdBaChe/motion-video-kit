@@ -3,6 +3,44 @@
 All notable changes to this repository. Versions follow semantic versioning: minor = new capability,
 patch = fix. Format after Keep a Changelog.
 
+## [1.1.0] - 2026-12-10
+
+Refresh from the origin (skill, lab tools and design documents, worked example), a new minor because the tools
+gained capabilities. Origin commits read: `~/.claude` skill, the film lab and the works folder at their HEAD of
+2026-12-10 (the shas are in the release record, not in shipped text).
+
+### Added
+
+- Review: `review.py reception` subcommand (blind readers report what a finished film delivered; a judge compares
+  it with the author's declarations; hand-written answers work without any dispatcher) with `reception.py`,
+  its controls `selftest_reception.py`, and `checklists.json` (G0 story and G2 / G3 feedback-layer reading aids
+  copied into a new findings skeleton).
+- Edit route: footage into films: `derive.py` (frames and audio from a registered screen recording or camera
+  take), `mix.py` (narration mix), `footage_card.py` (a reading card of what is in a footage asset), and the
+  page helper `web/footage.js`.
+- Timeline: `_tl/brief.py` (a director brief; page-built films are approved before they are built), `gen_route`
+  for generated image assets (TV-25), lyric rhythm and a music track for music PVs, clip `covers` and the
+  structure and direction-word checks (TV-23, TV-24).
+- Filmkit: page scan (pagescan) now runs after every render by default (`--no-pagescan` turns it off); QF-6 lists a
+  slow idle float of position (float-y / float-x); QF-9 and QF-10 thresholds are tunable with a labelled
+  evaluation stage; glyph fallback in DOM and canvas text (FK-R-21); a delivery render reminds of the review
+  gates that precede it (FK-R-20, warn only).
+- Shared `tools/work-structure/` library (relation kinds and shape check, CB-2 direction words) that the review and
+  timeline tools import by path; install it to `~/.claude/tools/work-structure/` (AGENTS.md install table).
+- Skill text: camera position (機位) meaning, QF-6 float rows, T01 and T21 scoping, the works-contract verbs
+  (the contract tool itself is still not shipped), the reception step before the step-8 verdict.
+
+### Changed
+
+- Controls: 14 of 14 rows, numbers refreshed (timeline selftest 257, review 113, edit 81, filmkit smoke 51,
+  155 shipped files). Every control now runs under an empty HOME with the work-structure library installed
+  there, so none can read an installed `~/.claude`.
+- `verify/requirements.txt`: numpy 2.5.2 or newer (`screenlines.py --selftest` fails on numpy 2.2.6).
+- Declared edits E8 to E14 and new path tokens (spec section 9): optional third-party test media paths, the
+  one-shot runner folder (now overridable by `ONESHOT_LAB`, stubbed by the selftest), one session id removed.
+- The edit selftest's earlier failing-control behaviour is fixed at the origin (a failed control no longer ends or
+  hides the run).
+
 ## [1.0.0] - 2026-11-10
 
 First public release.

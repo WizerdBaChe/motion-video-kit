@@ -28,8 +28,9 @@ motion-video-kit/
    ├── tools/
    │  ├── timeline/                tl.py、_tl/、schema、components/、selftest
    │  ├── filmkit/                 render.py、check.py、transform.py、_fk/、selftest
-   │  ├── review/                  review.py、selftest
-   │  ├── edit/                    edit.py、edl.py、assets.py、adapters.py、comfy/
+   │  ├── review/                  review.py、reception.py、checklists.json、selftest（含 selftest_reception）
+   │  ├── edit/                    edit.py、edl.py、assets.py、adapters.py、derive.py、mix.py、footage_card.py、web/、comfy/
+   │  ├── work-structure/          wslib.py、ws.py、direction_words.json（review 與 timeline 由 ~/.claude/tools/work-structure/ 匯入）
    │  ├── filmkit_rules.json · filmkit_rules_selftest.py
    │  └── <量測儀器>.py              avsync beatgrid bgswitch blurdip camflow …（29 支有 --selftest）
    ├── docs/                       設計與製作文件（filmkit-psm、timeline-layer-*、edit-route-design …）
@@ -109,8 +110,9 @@ README 的流程圖由 [`assets/flow.build.mjs`](assets/flow.build.mjs) 產生�
 |---|---|---|
 | 導演表格式與時間驗證 | `tools/timeline/` | `tl.py`；README.md 列出所有命令；契約 `docs/timeline-layer-psm.md` |
 | 渲染與成品檢查 | `tools/filmkit/` | `render.py`（逐格擷取、編碼、驗證、發佈）、`check.py`（五行結論）、`transform.py`；規則 `tools/filmkit_rules.json` |
-| 審片迴圈 | `tools/review/` | `review.py new <film> G0|G1|G2|G3`；設計 `docs/agent-review-kbt-design.md` |
-| 剪輯路線 | `tools/edit/` | `edit.py`、`edl.py`；設計 `docs/edit-route-design.md` |
+| 審片迴圈 | `tools/review/` | `review.py new <film> G0|G1|G2|G3`（新骨架會附 G0 故事與 G2／G3 回饋層的讀片清單 `checklists.json`，只是閱讀輔助、不擋片）；設計 `docs/agent-review-kbt-design.md` |
+| 收片感受檢查 | `tools/review/reception.py` | `review.py reception ...`：盲讀者回報成片實際傳達了什麼，再與作者在導演表宣告的主題、故事、對象比對；讀者可手寫答案檔，自動派工需要另備的隔離執行器（`<oneshot-lab>`，未附）；設計文件未附，行為見 `tools/review/README.md` |
+| 剪輯路線 | `tools/edit/` | `edit.py`、`edl.py`；設計 `docs/edit-route-design.md`；錄屏與實拍素材進片：`derive.py`（抽格與音訊）、`mix.py`（旁白混音）、`footage_card.py`（素材閱讀卡），說明在 `tools/edit/README.md` |
 | 節拍與段落對齊 | `tools/beatgrid.py`、`segments.py`、`phaselock.py`、`measure_product.py`、`narrlock.py` | 各檔開頭 docstring 說明問題、輸入、輸出 |
 | 運動與鏡頭 | `tools/density.py`、`camflow.py`、`blurdip.py`、`flashwash.py`、`shotstats.py` | 同上 |
 | 產品數字真偽 | `tools/fidelity.py` | 讀 `build/claims.json` |
@@ -129,7 +131,7 @@ README 的流程圖由 [`assets/flow.build.mjs`](assets/flow.build.mjs) 產生�
 ## 怎麼驗證
 
 ```text
-python -X utf8 verify/run_controls.py            # 約 4 分鐘；K1–K8
+python -X utf8 verify/run_controls.py            # 約 10 分鐘；K1–K8
 python -X utf8 verify/run_controls.py --full     # 另跑完整 filmkit selftest（10–20 分鐘）
 python -X utf8 verify/run_controls.py --only K8  # 單一控制組
 python -X utf8 verify/run_controls.py --write-sums   # reference-impl/ 有變時才用，重寫 sha256 清單

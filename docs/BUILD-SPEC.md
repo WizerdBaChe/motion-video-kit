@@ -84,7 +84,7 @@ Components communicate through files in the film folder. A command that needs an
 
 | id | what | expected | mutant |
 |---|---|---|---|
-| K1 | `reference-impl/` bytes equal `verify/reference-impl.sha256` | 141 files, 0 differ | K1-neg: one appended byte in a temp copy -> 1 file differs |
+| K1 | `reference-impl/` bytes equal `verify/reference-impl.sha256` | 155 files, 0 differ | K1-neg: one appended byte in a temp copy -> 1 file differs |
 | K2 | `filmkit/selftest.py --smoke` (K2f: `--full`) | exit 0, 0 fail | built in (`[negative]` arms) |
 | K3 | `filmkit_rules_selftest.py` | exit 0, 0 fail | K3-neg: rules file without the `hype-ad` film type -> non-zero |
 | K4 | `tools/timeline/selftest.py` | exit 0, 0 fail | K4-neg: schema `schema_version` const changed to 2 -> non-zero |
@@ -100,7 +100,7 @@ each optional dependency blocked): `verify/fresh_clone_run.txt`.
 
 - **Folders.** The origin kept the skill under `~/.claude/skills/motion-video/` and the tools, docs and films in a
   lab folder. Method text cites the lab with tokens (`<lab>`, `<works>/`, `<prompt-shelf>`, `<arms-root>`,
-  `<arms>/`); decide where yours live and keep the tokens consistent.
+  `<arms>/`, `<oneshot-lab>`, `<ltm-repo>`, `<survey-batch>/`, `<blender-shot-kit>`); decide where yours live and keep the tokens consistent.
 - **Dependencies.** `verify/requirements.txt`, Chromium via `playwright install chromium`, ffmpeg on PATH.
 - **Works-contract folder.** `works_contract.py` of the origin (formal-item mounting; FK-R-18/19) is not shipped.
   Without it, use profile `lab-round`, or write your own contract and keep the same two rows.
@@ -120,17 +120,21 @@ applied with an expected hit count; a count that does not match stops the build.
 
 | token | stands for | replaced occurrences |
 |---|---|---|
-| `<lab>` | the origin's lab folder | 12 |
+| `<lab>` | the origin's lab folder | 13 |
 | `<works>/` | the origin's works folder | 9 |
 | `<prompt-shelf>` | a prompt-library project folder | 3 |
 | `<arms-root>` | the folder of imitation experiment rounds | 1 |
-| `<arms>/` | a drive folder of experiment arms | 3 |
+| `<arms>/` | a drive folder of experiment arms | 4 |
+| `<oneshot-lab>` | the folder of an isolated one-shot arm runner (used by the review reception subcommand; optional) | 1 |
+| `<ltm-repo>` | a local checkout of the public local-transcript tool (optional, read from `LTM_REPO`) | 2 |
+| `<survey-batch>/` | a folder of survey proposals the review checklists cite as their source | 2 |
+| `<blender-shot-kit>` | the folder of a sibling 3D shot project named in a route sentence | 1 |
 
 **Neutral wording (regex rules, counts pinned):** a book-project name (5 occurrences) -> "a book project"; the
 upper-case identifier derived from that name in one selftest (4 occurrences) -> `BOOK_V1`; two other private
-project names (3 occurrences each) -> neutral descriptions.
+project names (3 and 4 occurrences) -> neutral descriptions.
 
-**Declared edits (single anchors, count 1 each; E1 to E7):**
+**Declared edits (single anchors, count 1 each; E1 to E14; E11 to E13 are 5 anchors):**
 
 | id | file | what changed |
 |---|---|---|
@@ -140,6 +144,13 @@ project names (3 occurrences each) -> neutral descriptions.
 | E4 | `docs/axes-and-pairing.md` | a third-party creator's handle and the path of its analysis -> a neutral description (an external case, not shipped) |
 | E5 | `docs/agent-review-kbt-design.md` | a provenance cell naming a private research project -> "a research project"; the date is kept |
 | E7 | `tools/shotstats.py` | a docstring example naming an episode of a third-party series -> "one measured episode" (the numbers are kept) |
+| E8 | `tools/edit/selftest.py` | the path of an optional third-party screen recording used by one footage control -> a neutral token path (the control skips when the file is absent) |
+| E9 | `tools/edit/selftest.py` | the path of an optional third-party talk video used by one footage control -> a neutral token path (skips when absent) |
+| E10 | `tools/edit/selftest.py` | an `origin` note naming the local folder of that third-party video -> "a case video" |
+| E11 | `tools/review/reception.py` | the folder of the isolated one-shot arm runner (not shipped) becomes overridable by the environment variable `ONESHOT_LAB`, default a neutral token path (two anchors: the `os` import and the constant) |
+| E12 | `tools/review/selftest_reception.py` | the controls create an empty stub runner folder and point `ONESHOT_LAB` at it, so the two dry-run controls (which only check that the runner file exists and execute nothing) hold without the real runner (two anchors: the `os` import and the setup lines) |
+| E13 | `tools/review/selftest_reception.py` | the "outside the arm workspace" path of the audit control is written with a leading slash instead of an origin drive path, so the token rules do not strip what the audit reads |
+| E14 | `docs/agent-review-kbt-design.md` | a session id inside a user-ruling cell is dropped; the date and the quoted ruling are kept |
 | E6 | `tools/timeline/selftest.py` | the control that expects a 40-hex commit id in a stamp is conditioned on a git checkout, so it holds in a plain source archive |
 
 **Derived file:** `films/fanout-pool-explainer/assets/research.md` is generated from the `research:` claim texts of the

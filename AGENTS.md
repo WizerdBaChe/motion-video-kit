@@ -63,7 +63,7 @@ python -X utf8 verify/run_controls.py
 ```
 
 - Needs Python 3.12 or newer and `pip install -r verify/requirements.txt`, `playwright install chromium`, and
-  ffmpeg on PATH. The run takes about 4 minutes; `--full` adds the whole filmkit selftest (10-20 minutes).
+  ffmpeg on PATH. numpy must be 2.5.2 or newer. The run takes about 10 minutes; `--full` adds the whole filmkit selftest (10-20 minutes).
 - The controls copy `reference-impl/` to a scratch folder and never read an installed `~/.claude`.
 - Compare with `verify/controls_run.txt`: every row must say OK and the expected and actual values must match.
   Under an empty home the full filmkit selftest skips the checks that need the origin's works-contract folder;
@@ -78,6 +78,7 @@ python -X utf8 verify/run_controls.py
 | `reference-impl/skills/motion-video/` | `~/.claude/skills/motion-video/` | the skill itself |
 | `reference-impl/skills/motion-design/local/element-motion-params.md` | `~/.claude/skills/motion-design/local/` | measured spring numbers the skill cites; skip if your home has no `motion-design` skill |
 | `reference-impl/tools/` | a folder of your choice, e.g. `<film-lab>/tools/` | every script the skill calls |
+| `reference-impl/tools/work-structure/` | `~/.claude/tools/work-structure/` (the review and timeline tools import it from there by path) | the shared relation and direction-word checks; without it those checks print a notice and are skipped |
 | `reference-impl/docs/` | `<film-lab>/docs/` | design and production documents the skill cites |
 | `reference-impl/films/fanout-pool-explainer/` | `<film-lab>/films/fanout-pool-explainer/` | the worked example |
 
