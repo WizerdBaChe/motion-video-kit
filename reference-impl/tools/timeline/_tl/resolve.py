@@ -226,7 +226,13 @@ def resolve(film: Path, timeline: dict, lines_src: dict, *, order_seed: int = 0,
              "t_f": starts[c["id"]] + snapf(float(k["at"]), fps), "t": fsec(starts[c["id"]] + snapf(float(k["at"]), fps), fps),
              "hold": float(k.get("hold", 0.0))}
             for c in t["picture"] + t["overlay"] for k in c.get("keys") or []]
-    extra = {"keys": sorted(keys, key=lambda k: (k["t_f"], k["id"]))} if keys else {}
+    extra: dict = {"keys": sorted(keys, key=lambda k: (k["t_f"], k["id"]))} if keys else {}
+    # 9. lyric lines (formal-flow fix M3): only for a film with a music track, so other films stay byte-identical
+    if t.get("music") is not None:
+        ly, why = M.lyric_lines(film, timeline)
+        extra["lyrics"] = ly
+        if why:
+            extra["lyrics_error"] = why
     return {
         "schema_version": 1, "generator": "tl", "film_id": Path(film).name,
         "inputs": inputs or {},

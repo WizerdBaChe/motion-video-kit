@@ -30,6 +30,10 @@ def main():
     p = sub.add_parser("gen"); p.add_argument("film"); p.add_argument("--adapter", default="mock"); p.add_argument("--id", required=True)
     p.add_argument("--prompt", required=True); p.add_argument("--seed", type=int); p.add_argument("--seconds", type=float, default=2.0)
     p.add_argument("--kind", default="video", choices=["video", "image"]); p.add_argument("--size", default="1280x720")
+    p.add_argument("--gen-route", choices=["cutout-green", "native-ground"],
+                   help="required for --kind image (user ruling 2026-12-08): cutout-green for an object used on its own, "
+                        "native-ground for a whole frame; recorded as params.gen_route, checked by timeline TV-25")
+    p.add_argument("--ground", help="#rrggbb, required with --gen-route native-ground")
     p.add_argument("--fps", type=int, default=30); p.add_argument("--input", action="append", default=[])
     p = sub.add_parser("verify"); p.add_argument("film"); p.add_argument("ids", nargs="*")
     p = sub.add_parser("beatcut"); p.add_argument("film"); p.add_argument("--music", required=True)
@@ -47,8 +51,14 @@ def main():
         print(json.dumps(A.register(a.film, a.file, a.id, a.source, fields), ensure_ascii=False, indent=1))
     elif a.cmd == "gen":
         from adapters import ADAPTERS, Request
+        params = {}
+        if a.kind == "image":
+            if not a.gen_route:
+                ap.error("gen --kind image needs --gen-route cutout-green|native-ground (TV-25)")
+            params["gen_route"] = {"route": a.gen_route, **({"ground": a.ground} if a.ground else {})}
         rec = ADAPTERS[a.adapter]().generate(a.film, Request(asset_id=a.id, prompt=a.prompt, kind=a.kind, seconds=a.seconds,
-                                                             size=a.size, fps=a.fps, seed=a.seed, inputs=a.input))
+                                                             size=a.size, fps=a.fps, seed=a.seed, inputs=a.input,
+                                                             params=params))
         print(json.dumps(rec, ensure_ascii=False, indent=1))
     elif a.cmd == "verify":
         ids = a.ids or sorted(p.name[:-len(".provenance.json")] for p in (Path(a.film) / "assets").glob("*.provenance.json"))

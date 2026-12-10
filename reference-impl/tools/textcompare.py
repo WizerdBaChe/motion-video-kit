@@ -84,13 +84,16 @@ def lock(m, video, onsets, t_range=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("case")
-    ap.add_argument("--ocr", default="screenlines_ja.json")
+    # default: screenlines_ja.json (C32/C33 naming), else screenlines.json (screenlines.py's own default)
+    ap.add_argument("--ocr", default=None)
     ap.add_argument("--tol", type=float, default=0.5)
     ap.add_argument("--lock", action="store_true")
     ap.add_argument("--kind", default="lyric")
     ap.add_argument("--section")
     a = ap.parse_args()
     m = ROOT / "measurements" / a.case
+    if a.ocr is None:
+        a.ocr = next((n for n in ("screenlines_ja.json", "screenlines.json") if (m / n).exists()), "screenlines_ja.json")
     ev = json.loads((m / "text_events_modelread.json").read_text(encoding="utf-8"))["events"]
     if a.section:
         ev = [e for e in ev if e.get("section") == a.section]

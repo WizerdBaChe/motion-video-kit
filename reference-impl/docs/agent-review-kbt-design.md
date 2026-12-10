@@ -81,7 +81,7 @@ BRIEF ─G0─> STORYBOARD_AGREED ─G1─> KEYS_OK ─G2─> WINDOWS_OK ─G3�
 
 | 關卡 | 誰審誰 | 看什麼 | 能擋什麼 |
 |---|---|---|---|
-| **G0 分鏡互審** | Maker 審 Director 的 `film.timeline.json`（這就是「互審」的反方向） | 能不能做、哪裡寫得模糊、有沒有違反禁止清單、每段有沒有 K；片型骨架的必備列有沒有寫進分鏡（科普片：約 3 秒內宣告主題、從屬類比、結尾呼籲＋結尾卡，`film-types.md` §3；2026-10-19 fanout v1 三項全漏而四關都沒抓到） | 違反禁止清單、做不到的要求；其餘是問題，不是擋件 |
+| **G0 分鏡互審** | Maker 審 Director 的 `film.timeline.json`（這就是「互審」的反方向） | 能不能做、哪裡寫得模糊、有沒有違反禁止清單、每段有沒有 K；片型骨架的必備列有沒有寫進分鏡（科普片：約 3 秒內宣告主題、從屬類比、結尾呼籲＋結尾卡，`film-types.md` §3；2026-10-19 fanout v1 三項全漏而四關都沒抓到）；故事型片（音樂 PV、MAD、動畫等）另答兩份清單：情緒缺口（逐段觀眾知道什麼、感覺什麼、缺哪個鋪墊鏡）與角色換鏡連續性（在場、左右、視線、光向、服裝與手持物、物體狀態），題目在 `tools/review/checklists.json`，`review.py new G0` 放進骨架（2026-12-07，link-batch 提案單方案 1）；G2／G3 另有事件回饋疊層清單（同檔 `FX-LAYERS`） | 違反禁止清單、做不到的要求；其餘是問題，不是擋件 |
 | **G1 關鍵靜止畫面** | Director 審 Maker | 每個 K 在其 t 的靜止畫面：字讀得到、沒被切到、產品畫面正確、禁止清單；類比物件在這個姿態下仍符合自己的物理構造（2026-10-20 v2.1：半收的扇子扇骨和扇面分家，G1 漏看）；結尾幾拍有沒有同一句重複出現 | INV-R4 的硬項目；**不判斷好不好看** |
 | **G2 片段窗** | Director 審 Maker | 每個 K 窗與 Seam 窗的 strip（加上原則視角 §5）＋ 量測工具：`blurdip`／`shapematch` 量接縫、`density` 量畫面滿度 | 硬項目 BLOCKER；感覺 → POLISH |
 | **G3 整片** | Director 審 Maker | `check.md`、1 fps 縮圖表、`works_contract review` 並排圖（參考） | filmkit 擋件列、硬項目 |
@@ -220,7 +220,7 @@ Filmkit allows one output per page folder, so `tools/review` renders from a temp
 
 ## 7b. 關係窗 R（2026-11-03，鏡頭間關係探針之後）
 
-- **你的裁決**（2026-11-03，s:675370d5）：「可以先進審查階段」。探針報告在 `experiments/probe-inter-shot-relation-2026-11-03/REPORT.md`。時間軸 schema 先不動。
+- **你的裁決**（2026-11-03）：「可以先進審查階段」。探針報告在 `experiments/probe-inter-shot-relation-2026-11-03/REPORT.md`。時間軸 schema 先不動。
 - **為什麼要有 R 窗**：K 窗和 T 窗只看片中的一個地方。關係是兩個相隔很遠的地方互相呼應，例如回呼、首尾呼應、回放、母題、伏筆與回收，所以這兩種窗都看不到。探針的結果是：便宜的重現偵測只抓到 4/8；把兩端並排讀時，種類判對 12/14，偵測器漏掉的變形回歸也讀回來了。
 - **怎麼運作**：
   - Maker 在 G0 寫 `review/relations.json`，宣告這支片「想要」的關係。片子沒有關係時寫空清單，並附上 `none_reason`。

@@ -66,11 +66,59 @@ Exit codes: 0 ok; 1 refused (`spec_invalid`, `not_current`, `not_approved`, `mis
   state facts and a source (`look` at `validate`, blocking at `approve`; without the table one `info` row). TV-21:
   unknown state ids or non-scalar facts, blocking. TV-22: a required asset no clip names (`device.params`, `visual`,
   `what`, `speed.asset`), blocking. The page side is `filmkit/pagescan.py --timeline <film>` (QF-7, QF-8).
+- Work structure (2026-11-26, shared format `work-structure/1`, library `~/.claude/tools/work-structure/wslib.py`, imported
+  by path and never copied; if that folder is missing TV-23 and TV-24 each give one `undetermined` row and nothing else):
+  - Clip field `covers: [node ids]` (`^n-[a-z0-9][a-z0-9-]{0,39}$`), optional on picture and overlay clips. It is part of
+    `CLIP_KEYS` and of the schema; it never reaches `build/timeline.resolved.json`, so a film without it hashes and resolves
+    exactly as before (the selftest pins both hashes from lab de6fc04).
+  - TV-23 (static): when `structure.json` exists at the film root, `wslib.check_structure` runs with anchors = every
+    `key:<keys[].id>` and `clip:<clip id>` of the timeline, then `wslib.check_coverage` over `{clip id: covers}` in
+    picture-track order (an overlay counts as a unit only when it declares `covers`). Library level error -> `blocking`,
+    warn -> `look`, info -> `info`; a `structure.json` that is not valid JSON is `blocking`. No `structure.json`: no row,
+    except one `info` row when the film resolves to `wslib.LONG_FORM_S` (180 s) or longer. The file is optional by user
+    ruling; its absence never blocks.
+  - TV-24 (static, `look` only): the CB-2 direction words (`wslib.direction_hits`, the one shared list) in the
+    director-owned fields `headline`, `data`, each `motion_intent` item and each `keys[].what`. `visual`, `layout`, `what`,
+    `camera` and `transition_in` belong to the maker after the storyboard split and are not scanned. The word list is
+    the library's; widen or narrow it there, never here.
+  - TV-25 (static) covers the generation route of a generated image (user ruling 2026-12-08, from the E15 shadow verdict).
+    A `kind: image` asset whose `assets/<id>.provenance.json` says `source: generated` declares
+    `gen_route {route, why, ground?}` in the director sheet. `cutout-green` is for an object used on its own:
+    green-screen generation plus cutout. `native-ground` is for a whole frame generated directly on the film's ground
+    colour, so the model's own shading and shadow stay; it needs `ground #rrggbb`. Each of these is blocking: a missing
+    route, native-ground without `ground`, or a provenance `params.gen_route` (the run setting, written by
+    `tools/edit/edit.py gen --gen-route`) that disagrees with the sheet. A provenance that has no route recorded is a
+    `look` row.
 - `MANIFEST.txt` lists every library file; an unlisted file fails the selftest.
 - After any edit under `tools/timeline/`, run `selftest.py` before committing (lab INV-8); an edit to `params.timeline` in
   `tools/filmkit_rules.json` also runs INV-7.
 
+## Lyric-driven films (formal-flow fix M3, 2026-11-29)
+
+A music PV takes `decisions.rhythm_source: lyrics` and `tracks.music: {asset, lyrics}` — `asset` a `kind: music`
+asset (the song), `lyrics` a `kind: data` asset holding `{"lines": [{"id", "t0", "t1"?, "text"?}]}` with MEASURED
+absolute film seconds, `t0` strictly increasing (`docs/formal-flow-audit-2026-11-29.md`). The two come together or not
+at all (`tv1.lyrics`). `resolve` copies the lines into `timeline.resolved.json` (`lyrics`, or `lyrics_error`); timed
+SEM-4L blocks a non-first `feature` clip whose cut moment is more than 0.15 s from every lyric `t0`, and an unusable
+file (`tv2.lyrics_file`). Bar and beat anchors are still TL-4; lyric lines are not anchors (`at` stays a number or a
+clip anchor). Controls: `tv1_lyrics_pairing`, `tv2_sem4l`, schema fixtures `lyrics rhythm + music track` /
+`music extra key`.
+
+## Page-built films and the director brief (user ruling 2026-11-29)
+
+User ruling: 「出片前就要定義與核可，並且要特別列出來給我看，讓我即使不點開導演表的完整內容也可以知道怎麼設計」.
+`meta.build` is `clips` (default: every guided/free clip has `clips/<id>.js` before approve) or `page` (the film is
+built as one time-driven page AFTER approve, so TV-18 asks for no clip programs and the version holds none). `view`
+also writes `build/brief.md`, the director brief: a Traditional Chinese one-page summary of the whole film (length,
+build, decisions, music) and one row per clip (seconds, the lyric or narration lines starting inside it, the motion
+intent, key frames with absolute seconds). The text is deterministic. `approve --by user` refuses (TV-18 item
+`director brief: ...`) when `build/brief.md` is missing or differs from a fresh render of the current draft; the
+approver shows that file to the user before asking. Approve copies it to `versions/<n>/brief.md` and records
+`approval.json` `build` and `brief {path, nsha, current}`. The gate proves the brief matches what is approved, not
+that the user read it. Controls: `tv18_page_build_and_brief`.
+
 ## Not in TL-0
 
 Clip programs are not executed (TV-6 and TV-9b are always `undetermined`), nothing is compiled or rendered, there is no
-narration recording, no music track and no component in the library yet (TL-1 onward).
+narration recording and no component in the library yet (TL-1 onward); the music track carries lyric timing only
+(above), never bars or beats.

@@ -24,8 +24,9 @@ deliberately broken copy, so a pass here cannot be a gate that never fires):
        gives 1 blocking row (exit 2)
 Needs: Python 3.12, numpy, scipy, matplotlib, opencv-python-headless, pillow, playwright (+ chromium), OpenTimelineIO,
 ffmpeg and ffprobe on PATH. The mutants run on temp copies; the positive runs use reference-impl/ in place with
-bytecode writing off. The controls do not touch the network and do not read ~/.claude (the optional full filmkit
-selftest, --full, looks for a works-contract tool under ~/.claude and skips its checks when it is absent).
+bytecode writing off. The controls do not touch the network and run with an empty HOME / USERPROFILE /
+CLAUDE_CONFIG_DIR, so none reads ~/.claude (the full filmkit selftest, --full, looks for a works-contract tool
+under it and so always skips those checks here).
 """
 from __future__ import annotations
 
@@ -47,7 +48,11 @@ REPO = Path(__file__).resolve().parents[1]
 KIT = REPO / "reference-impl"
 SUMS = REPO / "verify" / "reference-impl.sha256"
 PY = sys.executable
-ENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+_EMPTY_HOME = tempfile.mkdtemp(prefix="mvk_home_")   # every control runs with an empty home: none can read ~/.claude
+# the one install the tools expect under that home (AGENTS.md install table): the shared work-structure library
+shutil.copytree(KIT / "tools" / "work-structure", Path(_EMPTY_HOME) / ".claude" / "tools" / "work-structure")
+ENV ={**os.environ, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1",
+       "HOME": _EMPTY_HOME, "USERPROFILE": _EMPTY_HOME, "CLAUDE_CONFIG_DIR": _EMPTY_HOME}
 
 INSTRUMENTS = ("avsync beatgrid bgswitch blurdip camflow cutdrivers density domlayers fidelity flashwash framebox "
                "guidechar measure_narrated measure_product measure_showreel narrlock phaselock runsim segments segsim "

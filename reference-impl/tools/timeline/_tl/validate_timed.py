@@ -90,6 +90,21 @@ def _tv2(res: dict, tl: dict, rules: Rules, index: Index) -> list[dict]:
                 rows.append(_blk("TV-2", f"{p['id']}.sem4", "tv2.sem4",
                                  f"cut moment {p['cut_moment']:.6f} vs {p['first_line']} start {l0} (dev {dev:.6f})",
                                  f"|dev| <= {D.CUT_TOLERANCE_S}", "SEM-4 / T08", clip=p["id"], detail=f"{dev:.3f}"))
+    # SEM-4L (formal-flow fix M3): a lyric-driven film cuts each feature clip on a sung line start
+    if M.decision(tl, "rhythm_source") == "lyrics":
+        if res.get("lyrics_error") or not res.get("lyrics"):
+            rows.append(_blk("TV-2", "tracks.music.lyrics", "tv2.lyrics_file", res.get("lyrics_error") or "no lyric lines",
+                             "a readable lyrics file with increasing t0", "SEM-4L", detail=res.get("lyrics_error") or "-"))
+        else:
+            starts = [ln["t0"] for ln in res["lyrics"]]
+            for k, p in enumerate(pic):
+                if k == 0 or p["role"] != "feature":
+                    continue
+                dev = min(abs(p["cut_moment"] - s) for s in starts)
+                if dev > D.CUT_TOLERANCE_S + D.SLACK_S:
+                    rows.append(_blk("TV-2", f"{p['id']}.sem4l", "tv2.sem4l",
+                                     f"cut moment {p['cut_moment']:.6f} is {dev:.6f} s from the nearest lyric line start",
+                                     f"|dev| <= {D.CUT_TOLERANCE_S}", "SEM-4L / W24", clip=p["id"], detail=f"{dev:.3f}"))
     # SEM-13
     ov = res["overlay"]
     for i in range(len(ov)):

@@ -5,9 +5,13 @@ Rows (all look/info; nothing blocks, INV-6):
   QF-1  text_shimmer        inside a QF-1c segment, the glyphs' ink centroid departs from a smooth trend
   QF-2  one_frame_pop       a text element goes from absent/transparent to opaque between two frames
   QF-3  font_node           the platform font rendering most glyphs is not the element's first family
-  QF-6  pulse               an element's scale or opacity alternates >= 3 cycles within 4 s
+  QF-6  pulse               an element's scale, opacity or box-centre position (x or y: a translate bob or shake)
+                            alternates >= 3 cycles within 4 s; or a slow idle float of position (float-y/-x)
   QF-7  state_text          declared state facts missing from the DOM text of their clip window (M2)
   QF-8  required_asset      a required asset shown too briefly, cropped, or stretched (M2)
+  QF-9  text_readability    text resting partly outside the frame, partly clipped by an ancestor, or over another
+                            text for >= 0.4 s (idea: an external kit's layout probe, borrow note 2026-11-29 E1)
+  QF-10 counter_hold_zero   a number held at zero >= 0.3 s on a track that later counts to a non-zero number
 
 Analysis functions are pure (lists of numbers in, findings out) so the selftest can drive them with
 synthetic series; `read_page` is the only part that needs a browser.
@@ -27,12 +31,39 @@ SLOW_SCALE_MIN_S = 1.0
 POP_LOW, POP_HIGH = 0.1, 0.9
 PULSE_SCALE_AMP = 0.01
 PULSE_OPACITY_AMP = 0.1
+PULSE_SHIFT_PX = 2.0         # px swing of an element's box centre (translate bob / shake); provisional, r38 2026-11-29
 PULSE_CYCLES, PULSE_WINDOW_S = 3, 4.0
+# idle float (user 2026-12-07, "老毛病，怎麼物件又在上下飄動"): a slow sine bob (6 px, 4.8 s period) is under
+# 3 cycles in 4 s, so the pulse rule above never sees it. One turnaround (3 alternating turning points, the
+# series' ends included when the leg to them is a full swing) inside
+# FLOAT_WINDOW_S, every half-period >= FLOAT_MIN_HALF_S (a spring settle is faster), consecutive swings within
+# FLOAT_SWING_RATIO of each other (a spring decays), and the element moving on most frames of the cycle
+# (an enter-hold-exit slide rests; a float never does). Provisional, one real positive (probe-object-occlusion v1).
+FLOAT_WINDOW_S = 10.0
+FLOAT_MIN_HALF_S = 0.5
+FLOAT_SWING_RATIO = 0.5
+FLOAT_STILL_PX = 0.05         # px/frame: slower than this counts as resting
+FLOAT_MAX_REST = 0.3          # share of the cycle's frames at rest above which it is a hold, not a float
 OPAQUE = 0.95
 
 READ_JS = r"""() => {
   window.__qfn = window.__qfn || 0;
-  const vw = innerWidth, vh = innerHeight, out = {text: [], xf: [], asset: [], canvas: 0};
+  const vw = innerWidth, vh = innerHeight, out = {text: [], xf: [], asset: [], canvas: 0, tr: []};
+  const rg = document.createRange();
+  function textBox(el) { let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    for (const c of el.childNodes) { if (c.nodeType !== 3 || !c.nodeValue.trim()) continue;
+      rg.selectNodeContents(c);
+      for (const q of rg.getClientRects()) { if (q.width < 0.5 || q.height < 0.5) continue;
+        l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom); } }
+    return l < r && t < b ? [l, t, r, b] : null; }
+  function boxShare(el, l, t, r, b, ancestors) { let x0 = l, y0 = t, x1 = r, y1 = b;
+    if (!ancestors) { x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(vw, x1); y1 = Math.min(vh, y1); }
+    else for (let a = el.parentElement; a && a.nodeType === 1; a = a.parentElement) {
+      const cs = getComputedStyle(a); if (cs.overflow === 'visible' && cs.clipPath === 'none') continue;
+      const q = a.getBoundingClientRect(); x0 = Math.max(x0, q.left); y0 = Math.max(y0, q.top);
+      x1 = Math.min(x1, q.right); y1 = Math.min(y1, q.bottom); }
+    const full = (r - l) * (b - t);
+    return full > 0 ? Math.max(0, x1 - x0) * Math.max(0, y1 - y0) / full : 0; }
   const skip = new Set(['SCRIPT','STYLE','NOSCRIPT','TEMPLATE','TITLE','HEAD']);
   function eff(el) { let o = 1; for (let a = el; a && a.nodeType === 1; a = a.parentElement) {
       const cs = getComputedStyle(a); if (cs.display === 'none' || cs.visibility === 'hidden') return 0;
@@ -45,6 +76,18 @@ READ_JS = r"""() => {
       x1 = Math.min(x1, q.right); y1 = Math.min(y1, q.bottom); }
     const a = Math.max(0, x1 - x0) * Math.max(0, y1 - y0), full = r.width * r.height;
     return full > 0 ? a / full : 0; }
+  function covered(el, l, t, r, b) {   // QF-9: an opaque non-text box above the centre of the visible text
+    const x0 = Math.max(0, l), y0 = Math.max(0, t), x1 = Math.min(vw, r), y1 = Math.min(vh, b);
+    if (x1 <= x0 || y1 <= y0) return 0;
+    for (const s of document.elementsFromPoint((x0 + x1) / 2, (y0 + y1) / 2)) {
+      if (s === el || s.contains(el) || el.contains(s)) return 0;
+      let txt = false; for (const c of s.childNodes) if (c.nodeType === 3 && c.nodeValue.trim()) { txt = true; break; }
+      if (txt) continue;
+      const cs = getComputedStyle(s), m = cs.backgroundColor.match(/[\d.]+/g);
+      const solid = ['IMG','CANVAS','VIDEO'].includes(s.tagName) || cs.backgroundImage !== 'none'
+        || (m && (m.length < 4 ? 1 : parseFloat(m[3])) >= 0.5);
+      if (solid && eff(s) >= 0.5) return 1; }
+    return 0; }
   function stamp(el) { if (!el.dataset.qf) el.dataset.qf = 'q' + (window.__qfn++); return el.dataset.qf; }
   const all = document.body ? document.body.querySelectorAll('*') : [];
   for (const el of all) {
@@ -66,6 +109,11 @@ READ_JS = r"""() => {
     const sc = ow > 0 ? r.width / ow : null;
     const id = stamp(el);
     if (own) out.text.push([id, own.slice(0, 60), r.left, r.top, r.width, r.height, o, sc, cs.fontFamily]);
+    if (own) { const tb = textBox(el); if (tb) { const anc = [];
+      for (let a = el.parentElement; a && a.nodeType === 1; a = a.parentElement) if (a.dataset && a.dataset.qf) anc.push(a.dataset.qf);
+      out.tr.push([id, tb[0], tb[1], tb[2], tb[3], boxShare(el, tb[0], tb[1], tb[2], tb[3], false),
+                   boxShare(el, tb[0], tb[1], tb[2], tb[3], true), o, anc,
+                   o >= 0.15 ? covered(el, tb[0], tb[1], tb[2], tb[3]) : 0]); } }
     if (hasXf && !own) out.xf.push([id, r.left, r.top, r.width, r.height, o, sc]);
     if (asset) { const nw = el.naturalWidth || el.videoWidth || 0, nh = el.naturalHeight || el.videoHeight || 0;
       out.asset.push([id, asset, r.width, r.height, o, clipFrac(el, r), nw, nh]); }
@@ -237,14 +285,19 @@ def extrema_cycles(vals: list[float], amp: float, rel: bool) -> list[int]:
 
 
 def pulses(series: dict[str, dict[int, tuple]], fps: int, declared: list[dict]) -> list[dict]:
-    """series: id -> {k: (label, scale or None, opacity)}. One finding per element whose scale or
-    opacity alternates >= PULSE_CYCLES cycles inside any PULSE_WINDOW_S window."""
+    """series: id -> {k: (label, scale or None, opacity[, centre y, centre x])}. One finding per element and
+    channel whose scale, opacity or box-centre position alternates >= PULSE_CYCLES cycles inside any
+    PULSE_WINDOW_S window. The position channels (supply proposal D, r38: beat-locked translate bob, which the
+    scale/opacity channels never saw) swing by >= PULSE_SHIFT_PX px; a 3-tuple series has no position."""
     out = []
     for el, pts in series.items():
         ks = sorted(pts)
         if len(ks) < 6:
             continue
-        for what, pos, amp, rel in (("scale", 1, PULSE_SCALE_AMP, True), ("opacity", 2, PULSE_OPACITY_AMP, False)):
+        chans = [("scale", 1, PULSE_SCALE_AMP, True), ("opacity", 2, PULSE_OPACITY_AMP, False)]
+        if all(len(pts[k]) >= 5 for k in ks):
+            chans += [("shift-y", 3, PULSE_SHIFT_PX, False), ("shift-x", 4, PULSE_SHIFT_PX, False)]
+        for what, pos, amp, rel in chans:
             vals = [pts[k][pos] for k in ks]
             if any(v is None for v in vals):
                 continue
@@ -262,7 +315,41 @@ def pulses(series: dict[str, dict[int, tuple]], fps: int, declared: list[dict]) 
                 out.append({"element": pts[ks[0]][0], "what": what, "t0": round(t0, 3), "t1": round(t1, 3),
                             "period_s": round(period, 3), "declared": None if w is None else w.get("why"),
                             "listed": w is None})
+            elif what.startswith("shift-"):
+                f = idle_float(ks, vals, fps)
+                if f:
+                    w = in_windows((f[0] + f[1]) / 2, declared)
+                    out.append({"element": pts[ks[0]][0], "what": "float-" + what[-1], "t0": round(f[0], 3),
+                                "t1": round(f[1], 3), "period_s": round(f[2], 3),
+                                "declared": None if w is None else w.get("why"), "listed": w is None})
     return out
+
+
+def idle_float(ks: list[int], vals: list[float], fps: int) -> tuple[float, float, float] | None:
+    """(t0, t1, period_s) of the first full slow cycle of a position channel that reads as an idle float, else
+    None. Rules in the FLOAT_* comment: one cycle within FLOAT_WINDOW_S, slow half-periods, non-decaying swings,
+    moving on most frames."""
+    ix = extrema_cycles(vals, PULSE_SHIFT_PX, False)
+    # the series' own ends count as turning points when the leg to them is a full swing: in a film each element
+    # is often on screen for only half a float cycle (probe-object-occlusion v1: one turnaround per hero)
+    if ix and ix[0] != 0 and abs(vals[ix[0]] - vals[0]) >= PULSE_SHIFT_PX:
+        ix = [0] + ix
+    if ix and ix[-1] != len(vals) - 1 and abs(vals[-1] - vals[ix[-1]]) >= PULSE_SHIFT_PX:
+        ix = ix + [len(vals) - 1]
+    for i in range(len(ix) - 2):
+        a, b, c = ix[i], ix[i + 1], ix[i + 2]
+        if (ks[c] - ks[a]) / fps > FLOAT_WINDOW_S:
+            continue
+        if min(ks[b] - ks[a], ks[c] - ks[b]) / fps < FLOAT_MIN_HALF_S:
+            continue
+        s1, s2 = abs(vals[b] - vals[a]), abs(vals[c] - vals[b])
+        if min(s1, s2) < FLOAT_SWING_RATIO * max(s1, s2):
+            continue
+        steps = [abs(vals[j + 1] - vals[j]) / max(1, ks[j + 1] - ks[j]) for j in range(a, c)]
+        if not steps or sum(v < FLOAT_STILL_PX for v in steps) / len(steps) > FLOAT_MAX_REST:
+            continue
+        return ks[a] / fps, ks[c] / fps, (ks[c] - ks[a]) / fps
+    return None
 
 
 def font_majority(fonts: list[dict]) -> dict | None:
@@ -291,7 +378,7 @@ def png_gray(data: bytes) -> list[list[float]]:
     import zlib
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("not a PNG")
-    pos, idat, w = 8, [], None
+    pos, idat, w, h, bpp = 8, [], None, 0, 0
     while pos < len(data):
         n, t = struct.unpack(">I4s", data[pos:pos + 8])
         body = data[pos + 8:pos + 8 + n]
@@ -379,18 +466,22 @@ def read_page(page: Path, duration: float, size: tuple[int, int], fps: int, stri
     b.open(page, w, h)
     try:
         b.load(timeout_s)
-        face_families = set(b.page.evaluate(
+        pg = b.page
+        if pg is None:
+            raise RuntimeError("pagescan: the backend opened no page")
+        face_families = set(pg.evaluate(
             "() => [...document.fonts].map(f => f.family.replace(/^[\"']|[\"']$/g, ''))"))
         k0 = round(t0 * fps)
         k1 = round((duration if t1 is None else t1) * fps) - (1 if t1 is None else 0)
-        cdp = b.page.context.new_cdp_session(b.page)
+        cdp = pg.context.new_cdp_session(pg)
         cdp.send("DOM.enable")
         cdp.send("CSS.enable")
         for k in range(k0, k1 + 1, stride):
             b.seek(Fraction(k, fps))
-            dom = b.page.evaluate(READ_JS)
+            dom = pg.evaluate(READ_JS)
             texts = [el + [None, None, 0.0] for el in dom["text"]]
-            frames.append({"k": k, "text": texts, "xf": dom["xf"], "asset": dom["asset"], "canvas": dom["canvas"]})
+            frames.append({"k": k, "text": texts, "xf": dom["xf"], "asset": dom["asset"], "canvas": dom["canvas"],
+                           "tr": dom["tr"]})
             if (k - k0) % font_stride == 0:
                 root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
                 for el in dom["text"][:300]:
@@ -424,7 +515,7 @@ def read_page(page: Path, duration: float, size: tuple[int, int], fps: int, stri
                 if box is None:
                     continue
                 x0, y0, x1, y1 = box
-                png = b.page.screenshot(type="png", clip={"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0})
+                png = pg.screenshot(type="png", clip={"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0})
                 el[9], el[10], el[11] = ink_centroid(png_gray(png), x0, y0, el[2], el[3])
     finally:
         b.close()
@@ -463,10 +554,15 @@ def track_ids(frames: list[dict]) -> None:
         prev = cur
 
 
-def analyse(frames: list[dict], fonts: list[dict], fps: int, plan: dict | None, tl: dict | None = None) -> dict:
-    """`tl` = timeline_inputs(...) or None (QF-7/QF-8 then absent: no director table given)."""
+def analyse(frames: list[dict], fonts: list[dict], fps: int, plan: dict | None, tl: dict | None = None,
+            params: dict | None = None) -> dict:
+    """`tl` = timeline_inputs(...) or None (QF-7/QF-8 then absent: no director table given).
+    `params` = QF-9/QF-10 threshold overrides (use_params); the values used are returned as `qf_params`."""
+    qf_params = use_params(params)
     plan = plan or {}
+    stamped = [[el[0] for el in f["text"]] for f in frames]
     track_ids(frames)
+    track_of = [dict(zip(ids, (el[0] for el in f["text"]))) for ids, f in zip(stamped, frames)]
     cuts, declared_pulses = plan.get("cuts", []), plan.get("pulses", [])
     text_series: dict[str, list[tuple]] = {}
     pop_series: dict[str, dict[int, tuple]] = {}
@@ -479,9 +575,9 @@ def analyse(frames: list[dict], fonts: list[dict], fps: int, plan: dict | None, 
             eid, txt, x, y, w, h, o, sc, _fam, cx, cy, m = el
             text_series.setdefault(eid, []).append((k, txt, x, y, w, h, o, sc, cx, cy, m))
             pop_series.setdefault(eid, {})[k] = (txt, o)
-            pulse_series.setdefault(eid, {})[k] = (txt, sc, o)
+            pulse_series.setdefault(eid, {})[k] = (txt, sc, o, y + h / 2, x + w / 2)
         for eid, x, y, w, h, o, sc in f["xf"]:
-            pulse_series.setdefault(eid, {})[k] = (f"<{eid}>", sc, o)
+            pulse_series.setdefault(eid, {})[k] = (f"<{eid}>", sc, o, y + h / 2, x + w / 2)
     drift = []
     for eid, s in text_series.items():
         for r in drift_findings(s, fps):
@@ -503,6 +599,12 @@ def analyse(frames: list[dict], fonts: list[dict], fps: int, plan: dict | None, 
         "QF-6": {"name": "pulse", "listed": [p for p in pulses(pulse_series, fps, declared_pulses) if p["listed"]],
                  "declared": [p for p in pulses(pulse_series, fps, declared_pulses) if not p["listed"]]},
     }
+    if any("tr" in f for f in frames) or not frames:
+        tr = text_boxes(frames, track_of)
+        rows["QF-9"] = {"name": "text_readability", "listed": readability(tr, fps)}
+    else:
+        rows["QF-9"] = {"name": "text_readability", "undetermined": "raw read predates text boxes: re-read the page"}
+    rows["QF-10"] = {"name": "counter_hold_zero", "listed": counter_zero(text_series, fps)}
     if tl is not None:
         if tl["windows"] is None:
             rows["QF-7"] = {"name": "state_text", "undetermined": "no resolved times (run tl.py resolve on the film)"}
@@ -514,9 +616,10 @@ def analyse(frames: list[dict], fonts: list[dict], fps: int, plan: dict | None, 
         rows["QF-8"] = {"name": "required_asset", "listed": [x for x in ra if x["listed"]],
                         "read": [x for x in ra if not x["listed"]]}
     if canvas_share >= 0.5:
-        for key in ("QF-1", "QF-1c", "QF-2", "QF-3") + (("QF-7",) if "QF-7" in rows else ()):
+        for key in ("QF-1", "QF-1c", "QF-2", "QF-3", "QF-9", "QF-10") + (("QF-7",) if "QF-7" in rows else ()):
             rows[key]["undetermined"] = f"canvas covers {canvas_share:.0%} of the frame (median): its text has no DOM node"
-    return {"rows": rows, "frames_read": len(frames), "canvas_share_median": round(canvas_share, 3)}
+    return {"rows": rows, "frames_read": len(frames), "canvas_share_median": round(canvas_share, 3),
+            "qf_params": qf_params}
 
 
 ASPECT_DRIFT = 0.01
@@ -604,6 +707,207 @@ def required_assets(required: dict, frames: list[dict], fps: int) -> list[dict]:
             why.append(f"aspect drift {drift:.1%}")
         out.append({"asset": aid, "visible_s": round(secs, 3), "min_visible_share": None if min_frac is None
                     else round(min_frac, 4), "aspect_drift": round(drift, 4), "why": why, "listed": bool(why)})
+    return out
+
+
+READ_HOLD_S = 0.4        # QF-9: a condition shorter than this is an entrance/exit, not a resting defect
+READ_SHARE = 0.98        # QF-9: share of the text box that must stay visible
+READ_STILL_PX = 3.0      # QF-9: centre drift per frame that still counts as resting (a slow float is read as
+#                          resting: r17 H's ghost "URL" drifts ~2 px/frame off the left edge, user: 「URL 跑得太旁邊，
+#                          一下子邊緣就被切斷」; slides and entrances move >= 10 px/frame)
+READ_FAINT_O = 0.15      # QF-9 out_of_frame/clipped: a faint ghost word is still read (r17 H "URL" at 0.22);
+#                          overlap keeps VISIBLE_O so a ghost behind a headline is not an overlap
+READ_CLIP_STABLE = 0.02  # QF-9: clip-share change per read that still counts as a resting clip (not a wipe)
+READ_OVERLAP = 0.15      # QF-9: intersection / smaller text box (ink bands)
+READ_INK_INSET = 0.15    # QF-9 overlap: each line box loses this share of its height at top and bottom
+ZERO_HOLD_S = 0.3        # QF-10
+ZERO_RETURNS = 1         # QF-10: non-zero -> zero returns a counter track may make (one reset) before it is a flicker
+ZERO_MIN_VALUES = 3      # QF-10: distinct numbers a track must show to be a counter (s9's 0 -> 1 bit cells show two)
+# QF-9/QF-10 thresholds are tunable, never pinned: the values above are the code defaults (the kit has no rules
+# file); the lab's tools/filmkit_rules.json `params.pagescan` overrides them, and it changes only through
+# tools/pagescan_feedback.py promote, which re-runs every labelled case first (true hits must still fire,
+# labelled false hits must not grow). analyse() records the values it used.
+QF_PARAM_KEYS = ("READ_HOLD_S", "READ_SHARE", "READ_STILL_PX", "READ_FAINT_O", "READ_CLIP_STABLE", "READ_OVERLAP",
+                 "READ_INK_INSET", "ZERO_HOLD_S", "ZERO_RETURNS", "ZERO_MIN_VALUES")
+QF_PARAM_DEFAULTS = {k: globals()[k] for k in QF_PARAM_KEYS}
+
+
+def use_params(params: dict | None = None) -> dict:
+    """Set the QF-9/QF-10 thresholds for the next analyse(): code defaults overlaid with `params`.
+    Unknown keys and wrong types are refused (a typo must not silently keep the default)."""
+    params = params or {}
+    bad = sorted(set(params) - set(QF_PARAM_DEFAULTS))
+    if bad:
+        raise ValueError(f"pagescan: unknown params {bad}; known: {list(QF_PARAM_KEYS)}")
+    eff = dict(QF_PARAM_DEFAULTS)
+    for k, v in params.items():
+        d = QF_PARAM_DEFAULTS[k]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or (isinstance(d, int) and not isinstance(v, int)):
+            raise ValueError(f"pagescan: param {k} must be {type(d).__name__}, got {v!r}")
+        eff[k] = v
+    globals().update(eff)
+    return eff
+
+
+_ZERO = __import__("re").compile(r"^[^\d]*0+(?:[.,]0+)?[^\d]*$")
+_NUM = __import__("re").compile(r"\d+(?:[.,]\d+)?")
+
+
+def text_boxes(frames: list[dict], track_of: list[dict]) -> list[dict]:
+    """Per frame: track -> (text, l, t, r, b, viewport share, ancestor-clip share, opacity, ancestor tracks,
+    covered). `covered` = an opaque non-text box sits above the centre of the visible text (0 in raw reads that
+    predate it).
+    Boxes are the union of the element's own text-node line boxes (not the element box: a block is as wide as
+    its container while its words may fit)."""
+    out = []
+    for f, tmap in zip(frames, track_of):
+        txt = {el[0]: el[1] for el in f["text"]}
+        els = {}
+        for row in f.get("tr", []):
+            sid, l, t, r, b, vs, as_, o, anc = row[:9]
+            tr = tmap.get(sid, sid)
+            els[tr] = (txt.get(tr, ""), l, t, r, b, vs, as_, o, {tmap.get(a, a) for a in anc},
+                       row[9] if len(row) > 9 else 0)
+        out.append({"k": f["k"], "els": els})
+    return out
+
+
+def _runs(samples: list[tuple], step: int, ok) -> list[list[tuple]]:
+    """Maximal runs of consecutive reads (k advancing by `step`) for which ok(prev_in_run, cur) holds."""
+    runs, cur = [], []
+    for s in samples:
+        if cur and s[0] - cur[-1][0] == step and ok(cur[-1], s):
+            cur.append(s)
+        elif ok(None, s):
+            if cur:
+                runs.append(cur)
+            cur = [s]
+        else:
+            if cur:
+                runs.append(cur)
+            cur = []
+    if cur:
+        runs.append(cur)
+    return runs
+
+
+def _cov(c: tuple) -> bool:
+    return len(c) > 10 and bool(c[10])
+
+
+def _ink(e: tuple) -> tuple[float, float]:
+    """Vertical ink band of a line box: a font's content area is taller than its glyphs, so stacked lines with
+    tight leading (s9 「嗨，我是」 over 「巴哲！」) touch as boxes while their glyphs do not."""
+    h = e[4] - e[2]
+    return e[2] + READ_INK_INSET * h, e[4] - READ_INK_INSET * h
+
+
+def readability(tr_frames: list[dict], fps: int) -> list[dict]:
+    """QF-9: text that rests partly outside the frame, rests partly clipped by an overflow/clip-path ancestor,
+    or overlaps another text, for >= READ_HOLD_S. Entrances, exits and wipes (moving or changing) are not
+    listed; nested text (an ancestor's own words around a child) and identical decorative twins are skipped."""
+    ks = [f["k"] for f in tr_frames]
+    step = min((b - a for a, b in zip(ks, ks[1:])), default=1) or 1
+    need = max(1, math.ceil(READ_HOLD_S * fps / step - 1e-9))
+    series: dict[str, list[tuple]] = {}
+    for f in tr_frames:
+        for tr, e in f["els"].items():
+            series.setdefault(tr, []).append((f["k"],) + e)
+    out = []
+
+    def centre(s):
+        return ((s[2] + s[4]) / 2, (s[3] + s[5]) / 2)
+
+    for tr, s in series.items():
+        def oof(p, c):
+            if not (c[8] >= READ_FAINT_O and 0 < c[6] < READ_SHARE and not _cov(c)):
+                return False
+            if p is None:
+                return True
+            (px, py), (cx, cy) = centre(p), centre(c)
+            return math.hypot(cx - px, cy - py) <= READ_STILL_PX * step
+
+        def clip(p, c):
+            if not (c[8] >= READ_FAINT_O and c[6] > 0 and c[7] < READ_SHARE and not _cov(c)):
+                return False
+            return p is None or abs(c[7] - p[7]) <= READ_CLIP_STABLE
+
+        for kind, ok, col in (("out_of_frame", oof, 6), ("clipped", clip, 7)):
+            for run in _runs(s, step, ok):
+                if len(run) >= need:
+                    out.append({"kind": kind, "element": tr, "text": run[0][1],
+                                "t0": round(run[0][0] / fps, 3), "t1": round((run[-1][0] + step) / fps, 3),
+                                "min_visible_share": round(min(x[col] for x in run), 3)})
+    pairs: dict[tuple, list[tuple]] = {}
+    for f in tr_frames:
+        vis = [(tr, e) for tr, e in f["els"].items() if e[7] >= VISIBLE_O and e[5] > 0
+               and not (len(e) > 9 and e[9])]
+        for i in range(len(vis)):
+            for j in range(i + 1, len(vis)):
+                (a, ea), (b, eb) = vis[i], vis[j]
+                if a in eb[8] or b in ea[8] or _norm(ea[0]) == _norm(eb[0]):
+                    continue
+                ta, ba = _ink(ea)
+                tb, bb = _ink(eb)
+                iw = min(ea[3], eb[3]) - max(ea[1], eb[1])
+                ih = min(ba, bb) - max(ta, tb)
+                if iw <= 0 or ih <= 0:
+                    continue
+                small = min((ea[3] - ea[1]) * (ba - ta), (eb[3] - eb[1]) * (bb - tb))
+                ov = iw * ih / small if small > 0 else 0
+                if ov >= READ_OVERLAP:
+                    key = (a, b) if a < b else (b, a)
+                    pairs.setdefault(key, []).append((f["k"], ov, ea[0], eb[0]))
+    for (a, b), s in pairs.items():
+        for run in _runs(s, step, lambda p, c: True):
+            if len(run) >= need:
+                out.append({"kind": "overlap", "elements": [a, b], "text": [run[0][2], run[0][3]],
+                            "t0": round(run[0][0] / fps, 3), "t1": round((run[-1][0] + step) / fps, 3),
+                            "max_overlap": round(max(x[1] for x in run), 3)})
+    out.sort(key=lambda x: (x["t0"], x["kind"]))
+    merged: list[dict] = []          # one element's run broken by a single odd read (r17 H "0" split at each second)
+    for x in out:
+        prev = next((m for m in reversed(merged) if m["kind"] == x["kind"]
+                     and m.get("element", m.get("elements")) == x.get("element", x.get("elements"))), None)
+        if prev is not None and x["t0"] - prev["t1"] <= 2 * step / fps + 1e-6:
+            prev["t1"] = max(prev["t1"], x["t1"])
+            for k in ("min_visible_share",):
+                if k in x:
+                    prev[k] = min(prev[k], x[k])
+            if "max_overlap" in x:
+                prev["max_overlap"] = max(prev["max_overlap"], x["max_overlap"])
+            continue
+        merged.append(x)
+    return merged
+
+
+def counter_zero(text_series: dict[str, list[tuple]], fps: int) -> list[dict]:
+    """QF-10: a number shown as zero (0, 0.0, $0, 0 %) for >= ZERO_HOLD_S on a text track that later shows a
+    non-zero number: a counter frozen at zero before its count starts. Only a count that keeps its DOM node
+    (or the same text track) is followed. A track that returns to zero after leaving it more than once is a
+    flicker (s9's binary-digit rain), not a counter, and is skipped; so is a track showing fewer than
+    ZERO_MIN_VALUES distinct numbers (a bit cell turning 0 -> 1)."""
+    out = []
+    for tr, s in text_series.items():
+        s = sorted(s)
+        ks = [x[0] for x in s]
+        step = min((b - a for a, b in zip(ks, ks[1:])), default=1) or 1
+        need = max(1, math.ceil(ZERO_HOLD_S * fps / step - 1e-9))
+        nums = [bool(_ZERO.match(x[1].strip())) for x in s if x[6] >= VISIBLE_O and _NUM.search(x[1])]
+        if sum(1 for a, b in zip(nums, nums[1:]) if not a and b) > ZERO_RETURNS:
+            continue
+        if len({_norm(x[1]) for x in s if x[6] >= VISIBLE_O and _NUM.search(x[1])}) < ZERO_MIN_VALUES:
+            continue
+        zero = [(x[0], x[1]) for x in s if x[6] >= VISIBLE_O and _ZERO.match(x[1].strip())]
+        for run in _runs(zero, step, lambda p, c: True):
+            if len(run) < need:
+                continue
+            later = [x for x in s if x[0] > run[-1][0] and x[6] >= VISIBLE_O and _NUM.search(x[1])
+                     and not _ZERO.match(x[1].strip())]
+            if later:
+                out.append({"element": tr, "text": run[0][1], "t0": round(run[0][0] / fps, 3),
+                            "hold_s": round(len(run) * step / fps, 3),
+                            "next_text": later[0][1], "next_t": round(later[0][0] / fps, 3)})
     return out
 
 

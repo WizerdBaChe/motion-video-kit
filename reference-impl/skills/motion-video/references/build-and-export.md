@@ -71,6 +71,14 @@ function demoTime(tf) {                  // film seconds since the demo started 
   `experiments/probe-blender-sign-2026-10-24/`]. Blender runs as headless `bpy` when no human works
   in its GUI; its MCP is for interactive sessions only [user ruling 2026-10-24: route proven, no
   further probes until a film needs it].
+- A narrated 3D explainer runs narration -> plan -> shots -> compose: `<blender-shot-kit>`
+  renders each shot from a spec JSON at the frame count the narration sets and hands back the
+  clip + `sidecar.json` (numbers, per-frame anchor pixels); the lab composes, captions and labels
+  [lab `docs/3d-shot-route.md`, probe df0c376, n=1 topic, two voices re-timed automatically].
+  Narration voice: VoxCPM2 from voice-clone-lab, clearly better than Windows SAPI (placeholder
+  only). Rendering is usable; a character driven by our own IK keyposes reads as forced, so
+  character motion comes from other people's workflows or ready-made animations, still able
+  to hit commanded angles at contact [user ruling 2026-11-13; open as lab W52].
 - Vertical = 1080x1350 (4:5), the IG feed spec [user ruling 2026-10-11]: never 1080x1920
   — a full-height FHD frame is a burden for most viewers and platforms rarely show it
   uncropped. Lay out on the 1080x1350 canvas from frame 0; never compose wider and crop
@@ -109,6 +117,11 @@ function demoTime(tf) {                  // film seconds since the demo started 
   does not depend on installed ones (lab D26). The bundled file is openly licensed; never
   copy one out of the system font folder (lab r23 A2 copied Georgia from
   `C:\Windows\Fonts`). [C20 lists "exported before fonts loaded" as a common error.]
+  A subset font must hold every character the film draws: a missing glyph is drawn by a
+  system font, so one line mixes weights (Q012 round 2 reused round 1's subset, 50 CJK
+  characters missing). FK-R-21 reads DOM text each second and every canvas text call and
+  blocks under `--profile delivery-web`; rebuild the subset from the film's final text.
+  Before the delivery render filmkit also reminds of missing G0/G1 findings (FK-R-20, warn).
 - A render is finished only when filmkit prints `Done:` (the output name appears only after
   verification); a background render that ends early leaves no output name (a lab run once
   ended early, r8 B2).
@@ -154,11 +167,27 @@ function demoTime(tf) {                  // film seconds since the demo started 
    rows with their seconds). It states file facts only and never judges the picture.
    Section 5 lists the author's declared exemptions (holds, blacks, silences with why).
    Then the page scan, before any human sees the film (lab convergence build 2026-10-24):
-   `tools/filmkit/pagescan.py <page> --duration S --size WxH --plan film_plan.json [--timeline <film>]`
-   reads the page itself and lists build errors — slow scale drift / shimmer on live text
+   `render.py` runs it by default since lab 2026-12-08 (user ruling: a trial film, probe or arm included,
+   must not reach the user with a defect the scan can list). Its Look line ends `PAGESCAN LISTED n: ...`
+   or `pagescan: nothing listed`. A listed row is fixed, or declared and re-rendered, BEFORE the film is
+   sent; `--no-pagescan` is only for a re-render whose page did not change. By hand (with `--timeline`):
+   `tools/filmkit/pagescan.py <page> --duration S --size WxH --plan film_plan.json [--timeline <film>]`.
+   It reads the page itself and lists build errors — slow scale drift / shimmer on live text
    (QF-1c / QF-1), one-frame pops outside declared `cuts` (QF-2), substituted fonts (QF-3),
-   pulses outside declared `pulses` (QF-6), state facts missing from their clip (QF-7), required
+   pulses outside declared `pulses` (QF-6: scale, opacity, and since lab 2026-11-29 a position
+   bob or shake of >= 2 px, so a per-beat translate bob on a character is listed; since lab 2026-12-07
+   also a slow idle float, `float-y` / `float-x`, one slow turnaround of an object with no content
+   reason, e.g. a 6 px sine bob with a 4.8 s period; a content float such as a boat on water is declared
+   in `pulses`), state facts missing from their clip (QF-7), required
    assets too brief, cropped or stretched (QF-8). Fix what it lists and rescan; it never judges looks.
+   Two rows are look items, not errors (lab 2026-11-29, E1): text resting partly out of frame,
+   clipped by an ancestor or overlapping another text (QF-9; real positive: r17 H's ghost "URL"
+   cut at the edge), and a number held at 0 before it counts (QF-10). Read the frame at each
+   listed time; a deliberate exit or a dial at rest stays (s9 has both). Their thresholds are
+   tunable (`params.pagescan` in the lab's `tools/filmkit_rules.json`), never by hand: a read hit
+   goes into `tools/pagescan_feedback.py` as a labelled case (true / false / design), and a
+   threshold changes only through its `promote`, which keeps every true label firing and adds no
+   new false or unlabelled hit (lab 9270ecc).
 1. Whole-film sheet next: 1 fps, 6 x 5 per sheet (`tools/sheets.py --fps 1 --cols 6 --rows 5`),
    then boundary rows (`--boundaries <segments.json>`: before / mid-transition / after).
 2. Feedback as "second / where / change"; one change at a time. [C20]
@@ -183,26 +212,44 @@ function demoTime(tf) {                  // film seconds since the demo started 
    `python -X utf8 ~/.claude/tools/design-axes-mount/works_contract.py review <item>` writes
    `deliver/_review/side-by-side.png` (candidate 1 fps sheet left, the tag-picked approved sheet
    right; `reference: none (…)` when no same-type approved film exists — then the verdict says
-   「無對照」) and `report.md` with the mount's fail list as a checklist. The approved film is a
+   「無對照」) and `report.md` with the mount's fail list as a checklist, plus every lab ruling already
+   carried into this skill (lab CLAUDE.md 〈Rulings〉 rows marked `(carried)`, collected from the file) as a
+   POLISH checklist: kept / broken at which second / not applicable, never a BLOCKER (W35; user 2026-11-29
+   「選A」, proposal Q5). The approved film is a
    comparison only: its frames and code never enter the workspace. The verdict
    (`deliver/_review/verdict.md`, first line `reviewer:`) comes from someone other than the
    building session — in one session, a clean-context subagent reading the side-by-side
    (item 5). `works_contract.py deliver <item>` refuses until the verdict is newer than the
    candidate.
+   Before that verdict, the reception check (user 2026-11-29, lab `docs/reception-check-design.md`,
+   operating spec `tools/review/README.md` §Reception check): blind readers in isolated arms report
+   what the film delivered, a judge codes each answer against the declarations quoted in
+   `review/reception/declared.json`. Edition by step 0 item 11: `deliver` → `lite` (two readers,
+   about US$0.3), `standalone-test` → `full` (ten readers), `imitation` / `probe` → none. It
+   catches a film that differs from its declaration, not a bad declaration (S9 v2 declared its
+   cards). Reference only for the author and the reviewer (calibration
+   `experiments/probe-reception-2026-11-29`: separates by match vs partial, n = 1 pair); the
+   delivery gate only reminds.
 10. **Agent-review path** (user 2026-10-19, U-1..U-4 of lab `docs/agent-review-kbt-design.md`;
     replaces items 5 and 7 on this path only; item 9's side-by-side stays, as a reference that never
     blocks). The user gives direction and design content and leaves the loop. Roles: the maker
     subagent builds; the dispatching main-loop session (director) reviews from artefacts only and
     never edits the film; the maker reviews the director's storyboard at G0. Messages are files,
     driven by the lab's `tools/review/review.py` (README there):
-    - G0 storyboard (`film.timeline.json` with `keys[]`; no positions or px in it, CB-2) → G1 one
+    - G0 storyboard (`film.timeline.json` with `keys[]`, or a `分鏡*.md` before the timeline exists;
+      director fields per CB-7, no positions or px, CB-2). The maker's G0 output is its findings,
+      the picture concept `review/G0-concept.md` and `review/relations.json`. The concept carries
+      CB-10's `## Treatments` table (camera, transition, text-motion, object-motion, sound, colour:
+      use or omit + reason; a used class names what it serves, else it holds) and `promise:` /
+      `payoff:` lines; `review.py check` refuses it otherwise → G1 one
       still per key frame, hard items only → G2 K windows (key ±1.5 s) and T windows (seam
       −1.0/+1.5 s) as 8 fps strips, plus `blurdip` / `shapematch` / `density` as hints → G3 the
       whole film once (`check.md`, 1 fps sheet, side-by-side).
     - Relations (user 2026-11-03, lab design §7b): at G0 the maker writes `review/relations.json`,
       the non-adjacent relations the film intends (callback, bookend, replay, motif, setup-payoff; a,
-      b seconds; what B answers in A), or an empty list with `none_reason`; `new G2` refuses without
-      it. Each relation is reviewed as an R window (both ends side by side, ±0.5 s), one line each.
+      b seconds or `key:`/`clip:` anchors; what B answers in A), or an empty list with `none_reason`,
+      in the shared `work-structure/1` shape (`~/.claude/tools/work-structure`, checked from G0); `new
+      G2` refuses without it. Each relation is reviewed as an R window (both ends side by side, ±0.5 s), one line each.
     - BLOCKER only on a fail-list item, a filmkit blocking row, T05 fidelity, or a seen-once defect
       (incl. unreadable text measured by contrast or visible seconds); taste, feel and principles
       are POLISH, which the maker may decline with a one-line reason.
@@ -211,7 +258,9 @@ function demoTime(tf) {                  // film seconds since the demo started 
       "nothing fully static" → jitter failures).
     - At most 3 rounds per gate; open BLOCKERs after round 3 ship with the film, listed in the verdict
       (`reviewer: dispatcher-main-loop`, `user_watched: no`, `unresolved:`). Tool-level blocks
-      (filmkit `delivery-web`, TV-18, `deliver`) still stop delivery; model overrides stay ineffective.
+      (filmkit `delivery-web`; `deliver`, which since 2026-11-29 also requires the approved timeline that
+      TV-18 gates, the G0 concept and closed gates, or a user-quoted waiver) still stop delivery; model
+      overrides stay ineffective. Before 2026-11-29 nothing read the approval, so "TV-18 stops delivery" was untrue.
     - Review lens: lab `docs/research/motion-principles-beyond-twelve-2026-10-19.md` §4 (where to look,
       how to word POLISH) and §5 (principles that mislead when applied mechanically).
 
@@ -261,6 +310,15 @@ claims.json: [{"t": 12.0, "text": "<on-screen text>", "kind": "feature|number|ui
      instant changes the real component makes (hover text, a fan that appears at once) stay
      instant — never add motion the product does not have;
    - the drawn cursor and file chip are scaled by 1/zoom so they keep frame size under the camera.
+10. Clicks in a product UI film: the VIEW moves first, the pointer follows as a reminder (user 2026-11-15,
+   lab `experiments/probe-cursorkit-2026-11-15/`, round 2 arm G chosen over always-on pointer B and
+   ripple-only T). The camera (push/pan to the press point) and a tap ripple at the press carry the eye;
+   the pointer is drawn only while it travels far (>= 0.3 x canvas width) to the next press and fades
+   just after it; a short hop shows the ripple alone. An always-drawn smooth pointer is rejected as the
+   default: constant motion holds the eye and the click stops reading as a moment. Exception: the
+   pointer stays on throughout when its path IS the content (a drag as in item 9, a scrub).
+   Tool: lab `tools/cursorkit` (`Pointer` default `cue: 'guide'`, `Camera` follows the press point,
+   `applyTaps` draws the ripple; zoom blocks from `suggest.js`, approved by copying into the film).
 
 ## §5 Music sourcing for films (user 2026-10-24, wheel-promo; research note
 `~/.claude/outputs/radial-wheel-promo-20261024/配樂來源候選_20261024.md`)

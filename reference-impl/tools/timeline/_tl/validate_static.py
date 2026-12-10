@@ -6,9 +6,11 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from . import model as M
+from . import resolve as RS
 from . import uses as U
 from .common import dumps, film_write, last_line, row, summarize
 from .components import Index
@@ -178,6 +180,9 @@ def run_static(film: Path, rules: Rules, index: Index) -> dict:
     rows += _safe_rows("TV-20", lambda: tv20(obj, stage="static"))
     rows += _safe_rows("TV-21", lambda: tv21(obj))
     rows += _safe_rows("TV-22", lambda: tv22(obj))
+    rows += _safe_rows("TV-23", lambda: tv23(film, obj))
+    rows += _safe_rows("TV-24", lambda: tv24(obj))
+    rows += _safe_rows("TV-25", lambda: tv25(film, obj))
 
     counts = {}
     for cid, cd in candidates.items():
@@ -522,6 +527,150 @@ def tv22(obj: dict) -> list[dict]:
                             measured="required asset referenced by no clip",
                             expected="named in a clip's device.params, visual, what or speed.asset",
                             basis=STATE_BASIS, message_key="tv22.unplaced", message=zh("tv22.unplaced", clip=aid)))
+    return rows
+
+
+GEN_ROUTE_BASIS = "user ruling 2026-12-08 (E15): object alone -> cutout-green, whole frame -> native-ground"
+
+
+def tv25(film: Path, obj: dict) -> list[dict]:
+    """A generated image asset declares its generation route in the director sheet (`gen_route`), and the run
+    settings recorded in its provenance (`params.gen_route`) say the same. Generated = provenance source
+    `generated`. Blocking: missing route, native-ground without its ground, sheet and record disagree.
+    Look: the record predates the field (no params.gen_route)."""
+    rows = []
+    for a in obj.get("assets") or []:
+        if not (isinstance(a, dict) and a.get("kind") == "image"):
+            continue
+        aid = a.get("id")
+        pp = film / "assets" / f"{aid}.provenance.json"
+        try:
+            prov = json.loads(pp.read_text(encoding="utf-8")) if pp.is_file() else None
+        except (OSError, ValueError):
+            prov = None
+        if not prov or prov.get("source") != "generated":
+            continue
+        gr = a.get("gen_route")
+        tgt = f"asset:{aid}"
+        if not isinstance(gr, dict) or gr.get("route") not in ("cutout-green", "native-ground"):
+            rows.append(row("TV-25", tgt, "blocking", stage="static", measured="generated image without gen_route",
+                            expected="gen_route {route: cutout-green|native-ground, why}", basis=GEN_ROUTE_BASIS,
+                            message_key="tv25.missing", message=zh("tv25.missing", clip=aid)))
+            continue
+        if gr["route"] == "native-ground" and not gr.get("ground"):
+            rows.append(row("TV-25", tgt, "blocking", stage="static", measured="native-ground without ground",
+                            expected="gen_route.ground #rrggbb", basis=GEN_ROUTE_BASIS,
+                            message_key="tv25.ground", message=zh("tv25.ground", clip=aid)))
+        rec = (prov.get("params") or {}).get("gen_route")
+        got = rec.get("route") if isinstance(rec, dict) else rec
+        if got is None:
+            rows.append(row("TV-25", tgt, "look", stage="static", measured="provenance params has no gen_route",
+                            expected=gr["route"], basis=GEN_ROUTE_BASIS,
+                            message_key="tv25.unrecorded", message=zh("tv25.unrecorded", clip=aid)))
+        elif got != gr["route"]:
+            rows.append(row("TV-25", tgt, "blocking", stage="static", measured=f"provenance {got}",
+                            expected=gr["route"], basis=GEN_ROUTE_BASIS, message_key="tv25.mismatch",
+                            message=zh("tv25.mismatch", clip=aid, want=gr["route"], got=got)))
+    return rows
+
+
+# ---------------------------------------------------------------- shared work-structure library (TV-23, TV-24)
+WS_DIR = Path.home() / ".claude" / "tools" / "work-structure"
+WS_BUCKET = {"error": "blocking", "warn": "look", "info": "info"}
+
+
+def load_wslib():
+    """The shared `wslib` module, or None when its folder is missing or does not import. Never copied here."""
+    if not WS_DIR.is_dir():
+        return None
+    if str(WS_DIR) not in sys.path:
+        sys.path.append(str(WS_DIR))
+    try:
+        import wslib
+    except Exception:  # noqa: BLE001 - any import failure means "not available"
+        return None
+    return wslib
+
+
+def _ws_missing(check: str, key: str) -> list[dict]:
+    why = f"work-structure library not importable from {WS_DIR.as_posix()}"
+    return [row(check, "film", "undetermined", stage="static", reason=why, message_key=key,
+                message=zh(key, detail=WS_DIR.as_posix()))]
+
+
+def _film_end_s(film: Path, obj: dict) -> float:
+    """Resolved film length in memory (the same resolve `tl.py resolve` runs; nothing is written)."""
+    t = M.tracks(obj)
+    return float(RS.resolve(film, obj, RS.line_durations(t["narration"], M.lines_json_obj(film)))["film_end_s"])
+
+
+def tv23(film: Path, obj: dict) -> list[dict]:
+    """structure.json at the film root (work-structure/1): shape and anchors by the shared library, then coverage
+    of the nodes by each clip's `covers`. error -> blocking, warn -> look, info -> info. No file: no rows, except
+    one info row for a long-form film; the file is optional, absence never blocks."""
+    ws = load_wslib()
+    if ws is None:
+        return _ws_missing("TV-23", "tv23.undetermined")
+    p = Path(film) / "structure.json"
+    if not p.is_file():
+        try:
+            end = _film_end_s(film, obj)
+        except Exception as e:  # noqa: BLE001 - only a reminder depends on it
+            return [row("TV-23", "film", "undetermined", stage="static", reason=f"film length not computable: {last_line(e)}",
+                        message_key="undetermined.evaluator", message=zh("undetermined.evaluator", detail=last_line(e)))]
+        if end >= ws.LONG_FORM_S:
+            return [row("TV-23", "film", "info", stage="static", measured=f"{end:g} s, no structure.json",
+                        expected=f"structure.json beside film.timeline.json at >= {ws.LONG_FORM_S:g} s",
+                        basis=f"{ws.SCHEMA} (optional)", message_key="tv23.long_form",
+                        message=zh("tv23.long_form", detail=f"{end:g}"))]
+        return []
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        return [row("TV-23", "structure.json", "blocking", stage="static", measured=f"unreadable: {last_line(e)}",
+                    expected="valid JSON", basis=ws.SCHEMA, message_key="tv23.row",
+                    message=zh("tv23.row", clip="structure.json", detail=f"unreadable: {last_line(e)}"))]
+    t = M.tracks(obj)
+    clips = t["picture"] + t["overlay"]
+    anchors = {f"clip:{c['id']}" for c in clips}
+    anchors |= {f"key:{k['id']}" for c in clips for k in c.get("keys") or [] if isinstance(k, dict) and "id" in k}
+    found = ws.check_structure(doc, anchors=anchors)
+    if isinstance(doc, dict):
+        # units in picture-track order; an overlay is a unit only when it declares covers (a caption bar says nothing
+        # of its own, and a required node an overlay carries must still count as covered)
+        units = {c["id"]: list(c.get("covers", [])) for c in t["picture"]}
+        units.update({c["id"]: list(c["covers"]) for c in t["overlay"] if c.get("covers")})
+        found += ws.check_coverage(doc, units)
+    rows, seen = [], {}
+    for r in found:
+        n = seen[r["where"]] = seen.get(r["where"], 0) + 1
+        rows.append(row("TV-23", r["where"], WS_BUCKET.get(r["level"], "look"), stage="static", measured=r["msg"],
+                        expected=ws.SCHEMA, basis=f"{ws.SCHEMA} / CB-2, CB-7", message_key="tv23.row",
+                        message=zh("tv23.row", clip=r["where"], detail=r["msg"]),
+                        rid=f"TV-23#{r['where']}" + (f"~{n}" if n > 1 else "")))
+    return rows
+
+
+def tv24(obj: dict) -> list[dict]:
+    """CB-2 direction words in the director-owned fields only: headline, data, motion_intent items, keys[].what.
+    visual, layout, what, camera and transition_in belong to the maker after the storyboard split. look only."""
+    ws = load_wslib()
+    if ws is None:
+        return _ws_missing("TV-24", "tv24.undetermined")
+    t = M.tracks(obj)
+    rows = []
+    for c in t["picture"] + t["overlay"]:
+        fields = [(f"{c['id']}.{f}", c.get(f)) for f in ("headline", "data")]
+        fields += [(f"{c['id']}.motion_intent[{i}]", x) for i, x in enumerate(c.get("motion_intent") or [])]
+        fields += [(f"{c['id']}.keys[{j}].what", k.get("what")) for j, k in enumerate(c.get("keys") or [])
+                   if isinstance(k, dict)]
+        for where, text in fields:
+            hits = ws.direction_hits(text) if isinstance(text, str) else []
+            if hits:
+                rows.append(row("TV-24", where, "look", stage="static", measured=", ".join(hits),
+                                expected="what appears, not where (no direction word, px value or slot number)",
+                                basis="rules/creative-brief.md CB-2", message_key="tv24.hit",
+                                message=zh("tv24.hit", clip=where, detail=", ".join(hits))))
     return rows
 
 

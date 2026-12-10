@@ -8,9 +8,9 @@ source films named; each card holds the instrument and raw file.
 - Fixed content to follow → a storyboard. Many runs to screen → one paragraph. They make
   DIFFERENT film types (storyboard leans team / identity; one paragraph leans product /
   data), not better and worse.
-- A storyboard fixes each section's content, order and seconds only; transitions, layout
-  and motion stay free. Measured (r11): a storyboard written to the second makes the model
-  change sections on whole seconds.
+- What a storyboard fixes and leaves free is `rules/creative-brief.md` CB-7 (one copy; the
+  structure file is CB-8). Film-specific measurement (r11): a storyboard written to the second
+  makes the model change sections on whole seconds.
 - Production prompt, four parts: format (ratio, resolution, length), style, content,
   technical requirements — plus a MOTION spec and a RHYTHM spec (a prompt that only asks
   for "clear" gives a clear but static film: C20 moved 16% of the time vs 57-100% in
@@ -183,6 +183,16 @@ Layer-1 rules (`whole-film-rules.md`) apply on top.
             ("畫面上的字可以跟錄音不一樣，反而是種活人感"). Acceptance is NO TRUNCATION, not
             word-for-word match: each narration line lies whole inside its picture section, no cut
             clips a word, and the picture never moves on before the line is finished.
+- subtitles (talk-style / narrated, user 2026-11-21): carry the FULL spoken text, never keywords
+            only; a long sentence is broken at its commas into short clause lines, one clause per
+            subtitle event, the way the author writes ("口談式的內容常見做法會是折斷句 把原本逗號的
+            地方分句"). The keyword-only big caption seen in external reels (motion-video-lab
+            docs/research/three-posts-borrow-2026-11-21.md) is not our default. Opposite bound: a
+            clause line still fits one line on the delivery canvas; a clause too long for that is
+            split at the next natural pause, never shrunk below the subtitle size. Scope against
+            `references/design-axes/part-principles.md` §14 ("keywords only on screen when there is
+            narration"): that line governs on-screen text (cards, titles, labels on a picture);
+            subtitles are a separate element and follow this line.
 - analogy : "an analogy never opens or carries the main line" (a science-explainer project ruling)
             means SUBORDINATE, not absent: one analogy family, 1-2 beats each time, back to the
             real thing; a term whose name is a picture ("fan"-out) gets that picture. Zero analogy
@@ -190,6 +200,12 @@ Layer-1 rules (`whole-film-rules.md`) apply on top.
             The analogy object keeps its physical construction in every pose: a half-folded fan
             folds leaf and ribs together, and a rib left out carries its own leaf section; a bare
             rib beside a folded leaf reads as broken (v2.1, user 2026-10-20: "傘骨跟扇面分開了?").
+- objects : (any film type) each on-screen object keeps its own state (pinned, resting, held,
+            a character card frightened by the story), and motion or an effect is given per object
+            from that state, never one treatment over every object: a pinned card that still jitters
+            contradicts its pin. Per-object tremble is situational, motivated by the content (a
+            character trembling because the story says so), never whole-film (snap-vs-twos trial,
+            user 2026-11-23: "物件狀態可能獨立"; effects/registry.json object_tremble).
 - end     : bookend the opening: the end card answers the opening's definition with what the
             topic is FOR, then an end card held 1.5-2.5 s; a remember line alone reads as cut off
             (v1, user: "結尾也缺少呼籲"), and a how-to tip in that slot misses the bookend (v2,
@@ -206,6 +222,9 @@ Layer-1 rules (`whole-film-rules.md`) apply on top.
 - motion under a hold: a hold lasts as long as its read, then the film moves on. Motion under it
   is a CONTENT element moving (results landing, a queue ticking, the slow lane); a generic
   whole-stage drift or float is the named defect (v2, user: "內容一直漂浮著上下晃…到底在漂浮甚麼?").
+  The same holds per object: a hero object given an idle up-down bob "to keep it alive" is the
+  same defect (lab probe-object-occlusion 2026-12-07, user: "還是老毛病，怎麼物件又在上下飄動");
+  pagescan QF-6 `float-y` lists it.
   Opposite bound: a "the freeze is the message" hold past its read (v2.1 S1 and F4, 2.6-3 s)
   reads as an odd stall (user: "7秒到10秒跟37~40的確有點奇怪的停滯"); cut forward, do not pad.
 - source stamp: an on-screen source names the document by its title plus its address (and the
@@ -247,7 +266,9 @@ structure, lyrics are the picture's subject, no product / thesis / CTA. Same day
 split off narrative film (AI anime / AI drama, shot-based storytelling) as a named but
 unopened purpose (lab waiting pool W21) and added `mv_form`, borrowed from MAD culture's
 form classes: `still-image` (static stills moved by push-in + a code type layer: C29 C30)
-vs `procedural` (every frame program-drawn and moving: C14 C31). None of the four is a MAD
+vs `procedural` (every frame program-drawn and moving: C14 C31); `text-pv` (文字 PV: the
+lyric type itself is the picture's subject, no character art, icons and mock UI only as
+props: C63, opened 2026-11-15). None of the four is a MAD
 in the strict sense (nothing existing is re-edited); the lab borrows the form classes only. Observed, not
 measured with a calibrated instrument: section density follows the song (C29: verses 3-4
 hard cuts per 20 s, last chorus ~1.2 per second, interludes as continuous camera moves with
@@ -323,8 +344,19 @@ Still-image devices (lab cards, Traditional Chinese). T12 and T13 are **measured
   returns later (C32, segsim 0.989).
 - T16 lyric type family: pick one or two treatments for the whole film (giant type behind
   the character, vertical spread, slide-in with tracking collapse, shard assembly,
-  per-glyph blur reveal, two-tier type, single-glyph cards); a list to choose from, not
-  rules to perform. Never copy lyrics into a card or a test input.
+  per-glyph blur reveal, two-tier type, single-glyph cards, per-letter karaoke fill from
+  outline to solid (C65)); a list to choose from, not rules to perform. Never copy lyrics
+  into a card or a test input.
+- T21 supplied pose stills as cutout puppets (observed, C65 2026-11-29): character art is
+  3-5 finished pose stills per character made outside the code (C65: image model, then
+  vectorised, author's own account); code only moves the whole still (slide, scale, bob),
+  swaps to the next pose (run cycle 2-3 stills, ~0.3-0.4 s each) and lays glow / particles on
+  it; no limb rotation. The bob belongs to motion the content calls for (a run, a swing after
+  a pull), never a default on every shot or every beat (S9 v2 P-11a; r38: all nine arms
+  bobbed on the beat). Imitated r38 (n=3 per arm, blind): supplied stills scored lower on the
+  marionette question than drawn-in-code (full separation, a screen); the card added nothing
+  over the stills alone. Marionette look is a style path, not a defect by itself
+  (whole-film-rules §3, user 2026-11-29).
 Imitation r27 (2026-10-12, T13-T16 handed together, n=3 per arm, lab
 `experiments/r27-untested-cards/REPORT.md`): T13 separated on the instrument (light or window
 change at 0/0/0 of 7 changes without the cards, 2/6/5 with); T14-T16 overlapped. With the

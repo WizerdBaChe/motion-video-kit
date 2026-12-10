@@ -2,13 +2,15 @@
 
 Rows: FK-R-1..6 (+ FK-R-3#size, FK-R-5#length, FK-R-6#font), FK-R-7..12 content rows (M2), FK-R-13 (M1; M3 adds
 the derived-file branch), FK-R-14 declared exemptions and FK-R-15 conflicts (M2), FK-R-16 rule rows from the rules
-file (M2), FK-R-17 loudness (M3), FK-R-9's narration-line branch (M3).
+file (M2), FK-R-17 loudness (M3), FK-R-9's narration-line branch (M3), FK-R-18..20 formal path (F1), FK-R-21 glyph
+fallback (F2).
 
 Content rows are evaluated twice (PSM 7.3): once with the author's declarations and once without; only the first
 run's rows are written, the second run supplies `look_without_exemptions` (BR-6).
 """
 from __future__ import annotations
 
+from . import glyphs
 from .profile import probe_codec_name
 from .scan import film_end_of, freeze_floor, start_window, video_end_of
 from .types import ExpectedSpec, Interval, ProbeFacts, ScanEvents
@@ -109,7 +111,7 @@ def judge_full(facts: ProbeFacts, scan: ScanEvents | None, spec: ExpectedSpec, p
         fmt += _codec(facts, profile, pname, dur)
         fmt += _audio(facts, spec, profile, th, pname, dur)
 
-    page = _page_load(record, dur)
+    page = _page_load(record, dur) + _glyph_rows(record, pname, dur)
     prov = _provenance(provenance, mounted_kit_hash, dur) + _formal_rows(formal, pname, dur)
     plan_usable = plan if plan_mode in ("full", "exemptions_only") else None
     decls = declarations(plan_usable)
@@ -252,6 +254,40 @@ def _page_load(record, dur):
     return out
 
 
+def _glyph_rows(record, pname, dur):
+    """FK-R-21: a character drawn by a font that is not the page's own @font-face font. Reads render.json
+    last_success.load_report.glyph_fallback; no @font-face, no probe (old record, probe off) -> no row. A hit is a
+    failure under a profile that lets a film leave the lab, a look otherwise; a probe that could not run is undetermined."""
+    gf = ((record or {}).get("last_success") or {}).get("load_report", {}).get("glyph_fallback") if record else None
+    if not gf or not gf.get("families"):
+        return []
+    basis = "render.json last_success.load_report.glyph_fallback (CDP CSS.getPlatformFontsForNode per text run)"
+    if gf.get("error"):
+        return [undet("FK-R-21", "glyph_fallback", "content", f"the glyph check could not run: {gf['error']}")]
+    hits = gf.get("hits") or []
+    moments = gf.get("dom_moments") or []
+    scope = (f"{gf.get('dom_text_runs', 0)} DOM text runs read at {len(moments)} moments"
+             f"{' (truncated at the per-sample cap)' if gf.get('dom_truncated') else ''}"
+             + (f"; {gf['canvas_text_calls']} canvas text calls (every frame) in {gf.get('canvas_fonts', 0)} page-font settings"
+                if gf.get("canvas_text_calls") else ""))
+    if not hits and not gf.get("dom_text_runs") and not gf.get("canvas_fonts"):
+        return [undet("FK-R-21", "glyph_fallback", "content",
+                      f"no text set in {', '.join(gf['families'])} was found to read ({scope}); text drawn some other way "
+                      "(shadow DOM, WebGL, an image) is not read")]
+    if not hits:
+        return [row("FK-R-21", "glyph_fallback", "content", "PASS", None,
+                    measured=f"no character drawn by a fallback font in {', '.join(gf['families'])} ({scope})",
+                    basis=basis, duration=dur, milestone="F2")]
+    strict = pname in FORMAL_BLOCKING_PROFILES
+    by_fam: dict[str, list] = {}
+    for h in hits:
+        by_fam.setdefault(h["family"], []).append(h)
+    measured = "; ".join(glyphs.describe_family(f, hs) for f, hs in by_fam.items()) + f" [{scope}]"
+    return [row("FK-R-21", "glyph_fallback", "content", "FAIL" if strict else "WARN", "blocking" if strict else "look",
+                measured=measured, expected="every character drawn by the page's own @font-face font", basis=basis,
+                duration=dur, message_key="glyph_fallback.failed" if strict else "glyph_fallback.look", milestone="F2")]
+
+
 def _provenance(prov, mounted, dur):
     """FK-R-13, in the order of PSM 7.2: `--mounted-kit-hash none` and no record -> info and stop; else the owner_state
     table (design 7.4b) on the reconciled record; the kit-hash comparison only for CURRENT and only with a hash."""
@@ -308,6 +344,7 @@ def _provenance(prov, mounted, dur):
 FORMAL_BLOCKING_PROFILES = ("delivery-web",)
 B18 = "design-axes.md sha vs the shared layer's digest.py check --medium video"
 B19 = "the works item's state.json made_by (W-2 keys + actor + toolbox)"
+B20 = "the works item's review/ folder (tools/review: G0 storyboard round, G1 stills round)"
 
 
 def _formal_rows(formal: dict | None, pname: str, dur) -> list[dict]:
@@ -361,6 +398,15 @@ def _formal_rows(formal: dict | None, pname: str, dur) -> list[dict]:
                        measured=f"made_by[{stamp.get('stage')}] by {stamp.get('actor')}, toolbox "
                                 f"{', '.join(t.get('path', '?') for t in tb if isinstance(t, dict)) or 'none'}",
                        basis=B19, milestone="F1"))
+    # FK-R-20: a film that runs the agent review loop (has review/) reminds the render of the gates that come before
+    # it. Warn only, by decision (M3): never blocking, the render and its exit code are unchanged.
+    gates = formal.get("review_gates")
+    if strict and gates and gates.get("missing"):
+        miss = gates["missing"]
+        out.append(row("FK-R-20", "review_gates", "content", "WARN", "info",
+                       measured=f"review/ has no {' and no '.join(g + '-<n>.findings.json' for g in miss)}",
+                       expected="a G0 round and a G1 round under <item>/review before a delivery render",
+                       basis=B20, message_key="review_gates.missing", milestone="F1", duration=dur))
     return out
 
 

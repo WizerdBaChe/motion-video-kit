@@ -7,6 +7,7 @@ import shutil
 import stat
 from pathlib import Path
 
+from . import brief as B
 from . import model as M
 from . import state as S
 from .common import (MissingRequired, NotCurrent, SpecInvalid, dumps, fault_point, posix, read_json,
@@ -54,8 +55,14 @@ def tv18(film: Path, obj: dict, resolved: dict, by: str, questions) -> list[str]
         if ln["estimated"]:
             missing.append(f"{ln['id']} duration is estimated ({ln['dur_source']})")
     for c in t["picture"] + t["overlay"]:
+        if M.build_mode(obj) == "page":
+            break  # meta.build page: built as one page after approve, no clip programs (user ruling 2026-11-29)
         if M.freedom(c) in ("guided", "free") and not (Path(film) / "clips" / f"{c['id']}.js").is_file():
             missing.append(f"{c['id']} ({M.freedom(c)}) has no clip program clips/{c['id']}.js")
+    if by == "user":
+        why = B.brief_state(Path(film), obj, resolved)
+        if why:
+            missing.append(f"director brief: {why}; run tl.py view and show build/brief.md to the user before approving")
     if by == "model":
         for c in t["picture"] + t["overlay"]:
             if "override" in c:
@@ -129,7 +136,7 @@ def approve(film: Path, *, by: str, note: str | None, questions: str | None, sta
     shutil.copyfile(film / "build" / "timeline.resolved.json", tmp / "timeline.resolved.json")
     fp["resolved"]["nsha"] = file_nsha(tmp / "timeline.resolved.json")
     for c in t["picture"] + t["overlay"]:
-        if M.freedom(c) in ("guided", "free"):
+        if M.freedom(c) in ("guided", "free") and M.build_mode(obj) != "page":
             src = film / "clips" / f"{c['id']}.js"
             dst = tmp / "clips" / f"{c['id']}.js"
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -140,6 +147,11 @@ def approve(film: Path, *, by: str, note: str | None, questions: str | None, sta
         dst = tmp / "components" / e["path"]
         shutil.copytree(index.path_of(ref), dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         fp["components"].append({"ref": ref, "path": f"components/{e['path']}", "dir_nsha": folder_nsha(dst)})
+    brief = None
+    if B.brief_path(film).is_file():
+        shutil.copyfile(B.brief_path(film), tmp / "brief.md")
+        brief = {"path": "brief.md", "nsha": file_nsha(tmp / "brief.md"),
+                 "current": B.brief_state(film, obj, resolved) is None}
     for a in obj.get("assets") or []:
         fp["assets"].append({"id": a["id"], "path": a["path"], "nsha": file_nsha(film / a["path"])})
 
@@ -148,6 +160,7 @@ def approve(film: Path, *, by: str, note: str | None, questions: str | None, sta
     open_tr = [p["id"] for p in pic[1:] if p["transition"]["kind"] == "open"]
     approval = {
         "schema_version": 1, "generator": "tl", "film_id": film.name, "n": n, "parent": d["parent"],
+        "build": M.build_mode(obj), "brief": brief,
         "approved_by": by, "note": note if by == "user" else None,
         "questions": {"path": posix(qpath.relative_to(film)) if qpath.is_relative_to(film) else posix(qpath),
                       "nsha": file_nsha(qpath)} if qpath else None,

@@ -1,0 +1,5 @@
+{
+  "schema": "work-structure-deviations/1",
+  "_note": "The proviso register (但書登記). The shared format is one; a medium that must differ registers ONE row here and the file that differs carries \"x-deviation\": [\"DV-n\"]. Every other top-level key starting with x- must be listed in the keys of a deviation the file names. A row needs the user's words (quote) and the session it came from; a model cannot register a deviation on its own judgment. Retire a row by status: retired, never by deleting it.",
+  "deviations": []
+}

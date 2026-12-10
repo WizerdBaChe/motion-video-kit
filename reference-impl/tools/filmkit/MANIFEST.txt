@@ -6,6 +6,7 @@ _fk/checkrun.py
 _fk/common.py
 _fk/encode.py
 _fk/formal.py
+_fk/glyphs.py
 _fk/guard.py
 _fk/judge.py
 _fk/kinds.py

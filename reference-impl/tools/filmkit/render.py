@@ -80,6 +80,8 @@ def build_parser():
                    help="render a window: frame i shows page time S + i/fps (S >= 0; no --audio; review windows)")
     p.add_argument("--gpu", action="store_true",
                    help="capture on the hardware GPU (high-performance adapter); the renderer is recorded in render.json")
+    p.add_argument("--no-pagescan", action="store_true",
+                   help="skip the page scan (QF rows) that runs after the check by default; the Look line says so")
     p.add_argument("--json", action="store_true", help="print one JSON document instead of five lines")
     return p
 
@@ -301,6 +303,9 @@ class RenderJob:
                     raise PageRuntime(f"frame {i}: {e.message}")
                 if i == 0:
                     sample(t)
+                # FK-R-21: DOM text is read at the first frame, every whole second of page time and the last frame
+                if i == 0 or i == last or i % spec.fps == 0:
+                    backend.sample_glyph_fallback(f"{float(t):.3f}")
                 png = backend.snapshot()
                 backend.check_errors(f"frame {i}, t={float(t):.6g} s")
                 backend.check_requests(f"frame {i}")
@@ -344,6 +349,10 @@ class RenderJob:
             rec.rec["per_frame_ms"] = round(cap_s / n * 1000, 1)
             self.steps.append(("encode", True))
             report.font_families = list(fams.values())
+            report.glyph_fallback = backend.glyph_fallback_report()
+            gf = report.glyph_fallback
+            if gf and gf.get("hits"):
+                self.notes.append("glyph fallback: " + ", ".join(sorted({h["family"] for h in gf["hits"]})))
             inputs, inputs_sha = guard.input_hashes(page_dir, a.page, report, audio)
             changed = sha256_file(a.page) != page_sha0 or (audio is not None and sha256_file(audio) != audio_sha0)
             for it in inputs:
@@ -453,8 +462,10 @@ class RenderJob:
             except Exception as e:
                 internal_error = internal_error or last_line(e)
                 res = self._fallback(fallback_rows(f"check stopped: {last_line(e)}"), names, internal_error)
+        ps_line = None
         try:
             rec.set_timing("check", time.monotonic() - t0)
+            ps_line = self._pagescan(rec, spec, out_path)
             rec.finish("complete", self.notes)
         except BaseException as e:
             internal_error = internal_error or last_line(e)
@@ -464,18 +475,81 @@ class RenderJob:
                              internal_error)
                 res = CheckResult(res.rows, s2, code_for(s2), res.outputs, res.sheet, res.check_json, res.notes)
         self.steps += [("check", res is not None and res.check_json is not None), ("sheet", bool(res and res.sheet.ok))]
+        if ps_line is not None:
+            self.steps.append(("pagescan", not ps_line.startswith("pagescan failed")))
         pr = (res.check_json or {}).get("probe") if res and res.check_json else None
         pr = pr or {}
         st = RunSummary("DONE", None, None, pr.get("n_frames", spec.n_frames), pr.get("video_duration_s", spec.duration_s),
                         pr.get("width", spec.width), pr.get("height", spec.height), pr.get("video_codec"),
                         pr.get("pix_fmt"), audio_desc(pr.get("audio")) if pr else None, tuple(self.steps),
                         self.out_text, True, notes=tuple(self.notes), fps=pr.get("fps_avg", spec.fps),
-                        display_dir=self._display_dir())
+                        display_dir=self._display_dir(), pagescan=ps_line)
         code = exit_code(st, res)
         doc = dict(rec.rec)
         doc.update({"check": res.check_json if res else None, "exit_code": code})
         _emit(five_lines(st, res), a.json_out, doc)
         return code
+
+    def _pagescan(self, rec: Record, spec, out_path: Path) -> str | None:
+        """Default-on page scan (user ruling 2026-12-08: a trial film must not reach the user with a build defect
+        the scan can list). Runs pagescan.py on the page over the rendered window; its rows are look rows, so it
+        never changes the exit code. Returns the Look-line text; the result is recorded in render.json."""
+        a = self.a
+        if self.interrupted:
+            return None
+        if not a.pagescan:
+            rec.rec["pagescan"] = {"status": "skipped", "why": "--no-pagescan"}
+            return "pagescan skipped (--no-pagescan)"
+        t0 = time.monotonic()
+        start = float(a.start_s)
+        end = start + float(spec.duration_s)
+        prefix = out_path.with_suffix("")
+        cmd = [sys.executable, "-X", "utf8", str(Path(__file__).resolve().parent / "pagescan.py"), str(a.page),
+               "--duration", f"{end:g}", "--size", f"{spec.width}x{spec.height}", "--fps", str(spec.fps),
+               "--out-prefix", str(prefix), "--json"]
+        if start > 0:
+            cmd += ["--t0", f"{start:g}", "--t1", f"{end:g}"]
+        if a.plan:
+            cmd += ["--plan", str(a.plan)]
+        if a.rules:
+            cmd += ["--rules", str(a.rules)]
+        md = f"{self._display_dir()}{prefix.name}.pagescan.md"
+        err = None
+        res = None
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=300 + 2 * int(spec.n_frames or 0))
+            if r.returncode in (0, 3) and r.stdout.strip():
+                res = json.loads(r.stdout.strip().splitlines()[-1])
+            else:
+                tail = (r.stderr or r.stdout or "").strip().splitlines()
+                err = one_line(tail[-1] if tail else f"exit {r.returncode}", 300)
+        except (subprocess.TimeoutExpired, OSError, ValueError) as e:
+            err = last_line(e)
+        rec.set_timing("pagescan", time.monotonic() - t0)
+        if res is None:
+            rec.rec["pagescan"] = {"status": "failed", "error": err}
+            return f"pagescan failed: {err}"
+        listed, undet = {}, []
+        for key, row in res["rows"].items():
+            if "undetermined" in row:
+                undet.append(key)
+            elif row.get("listed"):
+                whats = sorted({str(it["what"]) for it in row["listed"] if isinstance(it, dict) and it.get("what")})
+                listed[key] = (len(row["listed"]), whats)
+        rec.rec["pagescan"] = {"status": "read", "json": f"{prefix.name}.pagescan.json",
+                               "md": f"{prefix.name}.pagescan.md", "frames_read": res.get("frames_read"),
+                               "listed": {k: n for k, (n, _) in listed.items()}, "undetermined": undet}
+        if not listed:
+            text = "pagescan: nothing listed"
+            if undet:
+                text += f"; undetermined {', '.join(undet)}"
+            return f"{text} — {md}"
+        parts = [f"{k} {n}" + (f" ({', '.join(w)})" if w else "") for k, (n, w) in listed.items()]
+        text = f"PAGESCAN LISTED {sum(n for n, _ in listed.values())}: " + "; ".join(parts)
+        if undet:
+            text += f"; undetermined {', '.join(undet)}"
+        return f"{text} — read before showing: {md}"
 
     def _fallback(self, rows, names, internal_error) -> CheckResult:
         s = summarize(rows, internal_error)
@@ -497,7 +571,8 @@ def main(argv=None) -> int:
                           rules=Path(ns.rules) if ns.rules else None, film_type=ns.film_type, timeout_s=ns.timeout,
                           ready_timeout_s=ns.ready_timeout, check_timeout_s=ns.check_timeout,
                           keep_frames=ns.keep_frames, json_out=ns.json, argv=tuple(["render.py"] + argv),
-                          target=ns.target, start_s=Fraction(str(ns.start)), gpu=ns.gpu)
+                          target=ns.target, start_s=Fraction(str(ns.start)), gpu=ns.gpu,
+                          pagescan=not ns.no_pagescan)
     except FilmkitError as e:
         msg, h = kinds.render(e.kind, e.message, e.hint)
         st = RunSummary("REJECTED", e.kind, h, None, None, None, None, None, None, None, (("start", False),),

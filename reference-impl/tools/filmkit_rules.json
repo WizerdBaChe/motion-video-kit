@@ -31,6 +31,11 @@
     }
   ],
   "params": {
+    "pagescan": {
+      "_about": "QF-9/QF-10 thresholds in force for lab reads (tools/filmkit/pagescan.py loads this when present; arms without this file use the code defaults in _fk/pagescan.py). Change only via tools/pagescan_feedback.py promote, which re-runs every labelled case in measurements/pagescan-labels/ and logs promotions.jsonl.",
+      "READ_HOLD_S": 0.4, "READ_SHARE": 0.98, "READ_STILL_PX": 3.0, "READ_FAINT_O": 0.15, "READ_CLIP_STABLE": 0.02,
+      "READ_OVERLAP": 0.15, "READ_INK_INSET": 0.15, "ZERO_HOLD_S": 0.3, "ZERO_RETURNS": 1, "ZERO_MIN_VALUES": 3
+    },
     "timeline": {
       "free_share_max": 0.30,
       "stock_devices": ["particle-burst", "tunnel", "floating-card-pile", "glitch", "big-text-as-design", "fake-hud"],

@@ -31,11 +31,12 @@ import threading
 import time
 import traceback
 from fractions import Fraction
+from typing import Any, Callable
 
 from _fk import common, kinds, manifest, profile as fkprofile, spec as fkspec
 
 PY = sys.executable
-CONTROLS: list[tuple[str, str, bool, object]] = []
+CONTROLS: list[tuple[str, str, bool, Callable[[], list]]] = []
 TMP = Path(tempfile.mkdtemp(prefix="filmkit_selftest_"))
 
 
@@ -181,9 +182,41 @@ def c_frames():
         fkspec.frame_count(10.05, 30)
         p = pos(False, "10.05 s at 30 fps accepted")
     except common.SpecInvalid as e:
-        p = pos("whole number of frames" in e.hint, f"10.05 s at 30 fps -> SpecInvalid, hint: {e.hint}")
+        p = pos("whole number of frames" in (e.hint or ""), f"10.05 s at 30 fps -> SpecInvalid, hint: {e.hint}")
     n = fkspec.frame_count(30.0000000001, 30)
     return [p, neg(n == 900, f"30.0000000001 s at 30 fps -> N = {n}")]
+
+
+@control("P-9b", "the suggested duration is itself a whole number of frames (M8)", smoke=True)
+def c_frames_suggestion():
+    """A maker was told "e.g. 62.0667 s" at 30 fps; 62.0667 x 30 = 1862.001 failed the same check. The hint's value
+    must pass frame_count for every refused duration, and it must name the frame count."""
+    arms, bad = [], []
+    for d, fps in ((62.05, 30), (10.05, 30), (0.01, 24), (100.0003, 25), (59.97, 60), (1.0001, 30)):
+        try:
+            fkspec.frame_count(d, fps)
+            bad.append(f"{d}@{fps} accepted")
+            continue
+        except common.SpecInvalid as e:
+            m = re.search(r"e\.g\. (\S+) s = (\d+) frames", e.hint or "")
+            if not m:
+                bad.append(f"{d}@{fps}: no suggestion in {e.hint!r}")
+                continue
+            try:
+                got = fkspec.frame_count(float(m.group(1)), fps)
+            except common.SpecInvalid:
+                bad.append(f"{d}@{fps}: suggested {m.group(1)} s is refused")
+                continue
+            if got != int(m.group(2)):
+                bad.append(f"{d}@{fps}: suggested {m.group(1)} s is {got} frames, hint says {m.group(2)}")
+    arms.append(neg(not bad, f"6 refused durations: each suggestion is accepted ({bad or 'all agree'})"))
+    old = f"{1862 / 30:g}"                      # what the old hint printed for 62.05 s at 30 fps
+    try:
+        fkspec.frame_count(float(old), 30)
+        arms.append(pos(False, f"old suggestion {old} s would pass (control not discriminating)"))
+    except common.SpecInvalid:
+        arms.append(pos(True, f"the old suggestion {old} s (:g, six digits) is refused by frame_count"))
+    return arms
 
 
 FIXTURE_B = {"video": {"codec": "libx264", "crf": 23, "preset": "slow", "pix_fmt": "yuv420p", "faststart": True},
@@ -251,6 +284,7 @@ time.sleep(30)
 def start_holder(folder: Path, mode: str = ""):
     p = subprocess.Popen([PY, "-c", HOLDER, str(KIT), str(folder)] + ([mode] if mode else []), stdout=subprocess.PIPE, text=True)
     child = None
+    assert p.stdout is not None
     line = p.stdout.readline().strip()
     if line.startswith("C "):
         child = int(line.split()[1])
@@ -551,9 +585,9 @@ def kill_pid(pid: int):
 def start_render(d: Path, *extra, env=None, out="final.mp4", small=True):
     args = [PY, "-X", "utf8", str(KIT / "render.py"), str(d / "index.html"), "-o", str(d / out)] + \
            (SMALL if small else []) + [str(a) for a in extra]
-    kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}
+    flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
     return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
-                            errors="replace", env=tool_env(env), **kw)
+                            errors="replace", env=tool_env(env), creationflags=flags)
 
 
 def finish(p, timeout: float = 240) -> Res:
@@ -675,6 +709,12 @@ class FakeBackend:
     def sample_font_families(self, moment):
         return []
 
+    def sample_glyph_fallback(self, moment):
+        pass
+
+    def glyph_fallback_report(self):
+        return None
+
     def check_errors(self, where):
         pass
 
@@ -713,7 +753,7 @@ def c_inv3():
     old_int = signal.getsignal(signal.SIGINT)
     old_brk = signal.getsignal(signal.SIGBREAK) if hasattr(signal, "SIGBREAK") else None
     try:
-        fkrender.RenderJob.backend_factory = FakeBackend
+        setattr(fkrender.RenderJob, "backend_factory", FakeBackend)
         with contextlib.redirect_stdout(buf):
             code = fkrender.main([str(d / "index.html"), "-o", str(d / "final.mp4"), *two_s])
     finally:
@@ -1660,6 +1700,13 @@ def noto_src() -> Path | None:
     return p if p.is_file() else None
 
 
+def noto_req() -> Path:
+    """noto_src() where the control already skipped when the font is absent."""
+    p = noto_src()
+    assert p is not None, "NotoSansTC-VF.ttf missing"
+    return p
+
+
 @control("R-6b", "@font-face FkCjkOnly with unicode-range U+4E00-9FFF in a CJK node -> present, decided_by cjk, no row / same family without the face -> substituted")
 def c_r6b():
     src = noto_src()
@@ -1866,7 +1913,7 @@ def c_r13():
 
     def row13(d, *extra):
         r = check(d / "final.mp4", *exp, *extra)
-        return rows_of(cj_of(d)).get("FK-R-13"), r
+        return rows_of(cj_of(d)).get("FK-R-13") or {}, r     # {} reads as "no row" in v() below
 
     def patch_record(d, **kv):
         rec = rec_of(d)
@@ -1897,10 +1944,10 @@ def c_r13():
         p.kill(); p.wait()
     d = fresh("r13_norec"); mk_mp4(d / "x.mp4")
     check(d / "x.mp4", *exp)
-    norec = rows_of(cj_of(d, "x.mp4.check.json")).get("FK-R-13")
+    norec = rows_of(cj_of(d, "x.mp4.check.json")).get("FK-R-13") or {}
     d = fresh("r13_none"); mk_mp4(d / "x.mp4")
     check(d / "x.mp4", *exp, "--mounted-kit-hash", "none")
-    nonerow = rows_of(cj_of(d, "x.mp4.check.json")).get("FK-R-13")
+    nonerow = rows_of(cj_of(d, "x.mp4.check.json")).get("FK-R-13") or {}
     d = variant("r13_mdw"); write_page(d, js=BASE_JS + "/*edit*/")
     row13(d, "--mounted-kit-hash", kh)
     md_text = (d / "check.md").read_text(encoding="utf-8")
@@ -1978,6 +2025,11 @@ def ivs(L) -> list:
 
 def near(a, b, tol=0.06) -> bool:
     return abs(a - b) <= tol
+
+
+def video_end_of(facts) -> float:
+    assert facts.n_frames is not None and facts.fps_avg, f"probe gave no frame count / fps: {facts}"
+    return facts.n_frames / facts.fps_avg
 
 
 def scan_of(f: Path):
@@ -2083,7 +2135,8 @@ def c_r18():
     works = fresh("r18_works")
     item = works / "films" / "r18-open"
     op = subprocess.run([PY, "-X", "utf8", str(WORKS_CONTRACT), "open", str(item), "--medium", "video", "--actor",
-                         "main-loop"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+                         "main-loop", "--production-use", "probe"],  # a film needs it since works_contract f1d4c1e4
+                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     if op.returncode != 0:
         return arms + [skip("negative", f"works_contract open failed (shared layer stale?): {op.stdout[-300:]}")]
     page = item / "page"
@@ -2116,6 +2169,198 @@ def c_r18():
     opt = rows_of(cj_of(d, "x.mp4.check.json")).get("FK-R-18")
     arms.append(neg(v(opt) == ("PASS", "info", "confirmed") and "control arm" in (opt or {}).get("measured", ""),
                     f"mount_design_axes false + why -> FK-R-18 {v(opt)}: {(opt or {}).get('measured')}"))
+    return arms
+
+
+@control("FK-R-20", "review-gate reminder (M3, warn only): a works item with a review/ folder and no G0 / no G1 findings round -> "
+                    "one WARN/info row naming the missing gate(s) under delivery-web, render and exit code unchanged / "
+                    "no review/ folder, both rounds present, or a lab-round profile -> no row")
+def c_r20():
+    if not WORKS_CONTRACT.is_file():
+        return [skip("all", f"the shared layer's works_contract.py is not at {WORKS_CONTRACT}")]
+    v = lambda r: (r["verdict"], r["severity"], r["bucket"]) if r else None  # noqa: E731
+    arms = []
+    works = fresh("r20_works")
+    item = works / "films" / "r20-open"
+    op = subprocess.run([PY, "-X", "utf8", str(WORKS_CONTRACT), "open", str(item), "--medium", "video", "--actor",
+                         "main-loop", "--production-use", "probe"],  # a film needs it since works_contract f1d4c1e4
+                        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if op.returncode != 0:
+        return [skip("all", f"works_contract open failed (shared layer stale?): {op.stdout[-300:]}")]
+    page = item / "page"
+    page.mkdir()
+    write_page(page)
+    r0 = render(page, "--profile", "delivery-web")
+    rc, row = check(page / "final.mp4", *SMALL, "--profile", "delivery-web"), rows_of(cj_of(page)).get("FK-R-20")
+    arms.append(neg(row is None and rc.code == 0 and r0.code == 0,
+                    f"item without a review/ folder under delivery-web -> no FK-R-20 row (check exit {rc.code}, render {r0.code})"))
+    (item / "review").mkdir()
+    r1 = render(page, "--profile", "delivery-web")
+    rc, row = check(page / "final.mp4", *SMALL, "--profile", "delivery-web"), rows_of(cj_of(page)).get("FK-R-20")
+    arms.append(pos(v(row) == ("WARN", "info", "confirmed") and "G0" in (row or {}).get("measured", "")
+                    and "G1" in (row or {}).get("measured", "")
+                    and rc.code == 0 and r1.code == 0 and (page / "final.mp4").is_file(),
+                    f"empty review/ under delivery-web -> {v(row)}: {(row or {}).get('measured')}; check exit {rc.code}, "
+                    f"render {r1.code} (not blocking)"))
+    (item / "review" / "G0-1.findings.json").write_text("{}\n", encoding="utf-8")
+    rc, row = check(page / "final.mp4", *SMALL, "--profile", "delivery-web"), rows_of(cj_of(page)).get("FK-R-20")
+    arms.append(pos(row is not None and "G1" in row["measured"] and "G0" not in row["measured"] and rc.code == 0,
+                    f"only G0 present -> the row names G1 alone: {(row or {}).get('measured')}"))
+    rc, row = check(page / "final.mp4", *SMALL), rows_of(cj_of(page)).get("FK-R-20")
+    arms.append(neg(row is None and rc.code == 0, "the same folder under lab-round -> no FK-R-20 row"))
+    (item / "review" / "G1-1.findings.json").write_text("{}\n", encoding="utf-8")
+    rc, row = check(page / "final.mp4", *SMALL, "--profile", "delivery-web"), rows_of(cj_of(page)).get("FK-R-20")
+    arms.append(neg(row is None and rc.code == 0, "G0 and G1 rounds both present -> no FK-R-20 row"))
+    return arms
+
+
+GLYPH_SUBSET_TEXT = "ABC abc字型你好 "          # what the fixture's subset font keeps
+GLYPH_PAGE_TEXT = "字型你好 ABC"                  # all in the subset
+GLYPH_MISSING_TEXT = "版差案答桌 abc"              # 版差案答桌 are NOT in the subset (the Q012 defect in miniature)
+
+
+def make_subset_font(dest: Path, text: str) -> str | None:
+    """A woff2 subset of NotoSansTC-VF.ttf keeping only `text` (the D26 source font). None, or the reason it is not
+    possible (font not installed, fontTools missing). fontTools runs in a child process: the kit imports nothing
+    outside the standard library and playwright (FK-INV-7), selftest.py included."""
+    src = noto_src()
+    if src is None:
+        return "NotoSansTC-VF.ttf not installed"
+    code = ("import sys\n"
+            "from fontTools import subset\n"
+            "from fontTools.ttLib import TTFont\n"
+            "o = subset.Options(); o.layout_features = ['*']\n"
+            "f = TTFont(sys.argv[1]); s = subset.Subsetter(o); s.populate(text=sys.argv[3]); s.subset(f)\n"
+            "f.flavor = 'woff2'; f.save(sys.argv[2])\n")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    p = subprocess.run([PY, "-X", "utf8", "-c", code, str(src), str(dest), text], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if p.returncode != 0:
+        return "fontTools not usable: " + (p.stderr.strip().splitlines() or ["?"])[-1][:120]
+    return None
+
+
+def glyph_page(d: Path, body: str, font_file: str | None, js: str = BASE_JS) -> Path:
+    head = ("<style>@font-face{font-family:'GlyphFx';src:url(fonts/" + font_file + ");font-weight:100 900}"
+            "p{font-family:'GlyphFx',sans-serif;font-size:14px;margin:0}</style>") if font_file else "<style>p{margin:0}</style>"
+    return font_page(d, body, head=head, js=js)
+
+
+@control("FK-R-21", "glyph fallback: a page whose @font-face font lacks characters the page shows -> FK-R-21 names the family, "
+                    "the missing characters and the fallback font (FAIL blocking under delivery-web, WARN look under lab-round, "
+                    "found at a moment between the font probe's samples) / the same page with the full font, a page without "
+                    "@font-face, a record without the facts -> no failing row; a probe that errored -> UNDET")
+def c_r21():
+    d = fresh("r21_pos")
+    why = make_subset_font(d / "fonts" / "sub.woff2", GLYPH_SUBSET_TEXT)
+    if why:
+        return [skip("positive", f"skipped ({why})"), skip("negative", f"skipped ({why})")]
+    body = f"<p>{GLYPH_PAGE_TEXT}</p><p>{GLYPH_MISSING_TEXT}</p>"
+    glyph_page(d, body, "sub.woff2")
+    r = render(d, "--profile", "delivery-web")
+    row = rows_of(cj_of(d)).get("FK-R-21")
+    lr = rec_of(d)["last_success"]["load_report"]["glyph_fallback"]
+    arms = [pos(row and row["verdict"] == "FAIL" and row["bucket"] == "blocking"
+                and all(c in row["measured"] for c in "版差案答桌") and "GlyphFx" in row["measured"]
+                and "字型你好" not in row["measured"].split("drawn by")[0] and lr["hits"] and lr["hits"][0]["fallback"],
+                f"subset font lacks 版差案答桌, delivery-web -> {row and (row['verdict'], row['bucket'])}, render {r}: "
+                f"{row and row['measured'][:160]}")]
+    rl = render(d)        # same page, lab-round
+    row = rows_of(cj_of(d)).get("FK-R-21")
+    arms.append(pos(row and row["verdict"] == "WARN" and row["bucket"] == "look" and rl.code == 0,
+                    f"same page under lab-round -> {row and (row['verdict'], row['bucket'])}, render {rl} (a look never blocks)"))
+    # text on screen only between 1.0 s and 1.4 s: the font probe's three samples (0, mid, last) cannot see it
+    d2 = fresh("r21_late")
+    make_subset_font(d2 / "fonts" / "sub.woff2", GLYPH_SUBSET_TEXT)
+    js = ("window.__setTime=function(t){document.getElementById('b').style.left=((t*100)%140)+'px';"
+          "document.getElementById('late').style.display=(t>=0.95&&t<1.45)?'block':'none';};")
+    glyph_page(d2, f"<p>{GLYPH_PAGE_TEXT}</p><p id=late style='display:none'>{GLYPH_MISSING_TEXT}</p>", "sub.woff2", js=js)
+    run_tool("render.py", [d2 / "index.html", "-o", d2 / "final.mp4", "--duration", "3", "--size", "160x90", "--fps", "10"])
+    row2 = rows_of(cj_of(d2)).get("FK-R-21")
+    lr2 = rec_of(d2)["last_success"]["load_report"]["glyph_fallback"]
+    mom = [m for h in lr2["hits"] for m in h["moments"]]
+    arms.append(pos(row2 and row2["verdict"] == "WARN" and "版" in row2["measured"] and mom == ["1.000"],
+                    f"text shown only 0.95-1.45 s is found by the 1 s sampling at moments {mom}: {row2 and row2['verdict']}"))
+    # the same page with the full font
+    d3 = fresh("r21_full")
+    (d3 / "fonts").mkdir()
+    shutil.copyfile(noto_req(),d3 / "fonts" / "full.ttf")
+    glyph_page(d3, body, "full.ttf")
+    r3 = render(d3, "--profile", "delivery-web")
+    row3 = rows_of(cj_of(d3)).get("FK-R-21")
+    arms.append(neg(row3 and row3["verdict"] == "PASS" and row3["bucket"] == "confirmed",
+                    f"the same page with the full font -> {row3 and (row3['verdict'], row3['severity'])}, render {r3}"))
+    d4 = fresh("r21_nofontface")
+    glyph_page(d4, body, None)
+    r4 = render(d4, "--profile", "delivery-web")
+    arms.append(neg("FK-R-21" not in rows_of(cj_of(d4)),
+                    f"a page without @font-face -> no FK-R-21 row, render {r4}"))
+    # hand-edited records on the failing page
+    rec = rec_of(d)
+    del rec["last_success"]["load_report"]["glyph_fallback"]
+    (d / "render.json").write_text(json.dumps(rec), encoding="utf-8")
+    c1 = check(d / "final.mp4", *SMALL, "--profile", "delivery-web")
+    arms.append(neg("FK-R-21" not in rows_of(cj_of(d)), f"a record without glyph_fallback (older render.json) -> no row, check {c1}"))
+    rec["last_success"]["load_report"]["glyph_fallback"] = {"families": ["GlyphFx"], "hits": [], "error": "ProtocolError: boom"}
+    (d / "render.json").write_text(json.dumps(rec), encoding="utf-8")
+    c2 = check(d / "final.mp4", *SMALL)
+    row5 = rows_of(cj_of(d)).get("FK-R-21")
+    arms.append(pos(row5 and row5["verdict"] == "UNDET" and "boom" in (row5.get("reason") or "") and c2.code == 0,
+                    f"a probe that errored -> {row5 and (row5['verdict'], row5.get('reason'))}, check {c2} (undetermined never blocks)"))
+    return arms
+
+
+def canvas_glyph_page(d: Path, font_file: str, draws: list[tuple[float, float, str, str]]) -> Path:
+    """A page that writes its text on a <canvas> (the Q012 shape: no DOM text at all). draws = (t0, t1, font css, text)."""
+    calls = ";".join(f"if(t>={a}&&t<{b}){{g.font={json.dumps(f)};g.fillText({json.dumps(s)},4,{20 + 20 * i})}}"
+                     for i, (a, b, f, s) in enumerate(draws))
+    js = ("var g=document.getElementById('cv').getContext('2d');"
+          "window.__setTime=function(t){g.clearRect(0,0,160,90);" + calls + ";};")
+    head = ("<style>@font-face{font-family:'GlyphFx';src:url(fonts/" + font_file + ");font-weight:100 900}</style>")
+    return font_page(d, "<canvas id='cv' width='160' height='90'></canvas>", head=head, js=js)
+
+
+@control("FK-R-21-canvas", "glyph fallback in canvas text (fillText has no DOM node): a page font lacking characters the canvas draws -> "
+                           "FK-R-21 names them and the canvas source, also when they are drawn only between two DOM samples / "
+                           "the same canvas text with the full font, canvas text set in a system font, canvas text that the "
+                           "subset covers -> no failing row")
+def c_r21_canvas():
+    d = fresh("r21c_pos")
+    why = make_subset_font(d / "fonts" / "sub.woff2", GLYPH_SUBSET_TEXT)
+    if why:
+        return [skip("positive", f"skipped ({why})"), skip("negative", f"skipped ({why})")]
+    ok = '700 14px "GlyphFx", sans-serif'
+    canvas_glyph_page(d, "sub.woff2", [(0, 99, ok, GLYPH_PAGE_TEXT), (0.35, 0.65, ok, GLYPH_MISSING_TEXT)])
+    r = render(d, "--duration", "1", "--profile", "delivery-web")
+    row = rows_of(cj_of(d)).get("FK-R-21")
+    gf = rec_of(d)["last_success"]["load_report"]["glyph_fallback"]
+    arms = [pos(row and row["verdict"] == "FAIL" and row["bucket"] == "blocking"
+                and all(c in row["measured"] for c in "版差案答桌") and "(canvas)" in row["measured"]
+                and "字型你好" not in row["measured"].split("drawn by")[0] and gf["dom_text_runs"] == 0,
+                f"canvas text 版差案答桌 drawn only at 0.35-0.65 s (no DOM sample there; 0 DOM runs) -> "
+                f"{row and (row['verdict'], row['bucket'])}: {row and row['measured'][:150]}")]
+    d2 = fresh("r21c_full")
+    (d2 / "fonts").mkdir()
+    shutil.copyfile(noto_req(),d2 / "fonts" / "full.ttf")
+    canvas_glyph_page(d2, "full.ttf", [(0, 99, ok, GLYPH_PAGE_TEXT), (0.35, 0.65, ok, GLYPH_MISSING_TEXT)])
+    r2 = render(d2, "--duration", "1", "--profile", "delivery-web")
+    row2 = rows_of(cj_of(d2)).get("FK-R-21")
+    arms.append(neg(row2 and row2["verdict"] == "PASS" and "canvas text calls" in row2["measured"],
+                    f"the same canvas text with the full font -> {row2 and (row2['verdict'], row2['measured'][:120])}"))
+    d3 = fresh("r21c_system")
+    make_subset_font(d3 / "fonts" / "sub.woff2", GLYPH_SUBSET_TEXT)
+    canvas_glyph_page(d3, "sub.woff2", [(0, 99, ok, GLYPH_PAGE_TEXT), (0, 99, '700 14px Arial, sans-serif', GLYPH_MISSING_TEXT)])
+    r3 = render(d3, "--duration", "1", "--profile", "delivery-web")
+    row3 = rows_of(cj_of(d3)).get("FK-R-21")
+    arms.append(neg(row3 and row3["verdict"] == "PASS",
+                    f"missing characters drawn in Arial (not a page font), page font text covered -> {row3 and row3['verdict']}"))
+    d4 = fresh("r21c_unused")
+    make_subset_font(d4 / "fonts" / "sub.woff2", GLYPH_SUBSET_TEXT)
+    glyph_page(d4, f"<div>{GLYPH_MISSING_TEXT}</div>", "sub.woff2")     # the face is declared, no text is set in it
+    r4 = render(d4, "--profile", "delivery-web")
+    row4 = rows_of(cj_of(d4)).get("FK-R-21")
+    arms.append(pos(row4 and row4["verdict"] == "UNDET" and "no text set in GlyphFx" in (row4.get("reason") or ""),
+                    f"a declared font with no text set in it -> {row4 and (row4['verdict'], row4.get('reason'))} (never a PASS on nothing read)"))
     return arms
 
 
@@ -2154,7 +2399,7 @@ def c_q12_scan():
         facts, ev = scan_of(f)
         b, s = ivs(ev.black), ivs(ev.silent)
         out.append(pos(len(b) == 1 and near(b[0][0], 2.0) and b[0][1] == 5.0 and b[0][2],
-                       f"{fps} fps, last 3 s black: black {b}, video_end {facts.n_frames / facts.fps_avg}"))
+                       f"{fps} fps, last 3 s black: black {b}, video_end {video_end_of(facts)}"))
         out.append(pos(len(s) == 1 and abs(s[0][1] - 5.0) <= 1024 / 48000 + 1e-6 and s[0][2],
                        f"{fps} fps, last 3 s silent: silent {s} (|t1-5.0| {abs(s[0][1] - 5.0):.4f} <= {1024 / 48000:.4f})"))
     f = mk_film(d / "mid.mp4", [("motion", 1), ("black", 3), ("motion", 1)], [("tone", 1), ("silence", 3), ("tone", 1)])
@@ -2174,7 +2419,7 @@ def c_r7c():
                     [("tone", 1), ("silence", 2.5), ("tone", 0.5), ("silence", round(4 - gap, 3)), ("tone", gap)])
         facts, ev = scan_of(f)
         s = ivs(ev.silent)
-        film_end = max(facts.n_frames / facts.fps_avg, facts.audio_duration_s or 0)
+        film_end = max(video_end_of(facts), facts.audio_duration_s or 0)
         mid_ok = any(near(a, 1.0) and near(b, 3.5) and not o for a, b, o in s)
         tail = [x for x in s if x[0] > 3.0]
         arm = (pos if expect_flag else neg)
@@ -2192,7 +2437,9 @@ def c_r7a():
     rf = rules_file(d, [RULE_A, RULE_B])
     r, rows, doc = chk_rows(f, "--rules", rf)
     from _fk import judge as fkjudge
-    video_end, film_end = facts.n_frames / facts.fps_avg, max(facts.n_frames / facts.fps_avg, facts.audio_duration_s)
+    assert facts.audio_duration_s is not None, "r7a film has audio"
+    video_end = video_end_of(facts)
+    film_end = max(video_end, facts.audio_duration_s)
     right = fkjudge.select_intervals(RULE_B, ev, video_end, film_end)
     wrong = fkjudge.select_intervals(RULE_B, ev, video_end, video_end)
     return [neg(film_end > video_end + 0.15 and rows["FK-R-16#rule_a"]["verdict"] == "PASS"
@@ -2901,7 +3148,9 @@ def mk_tone(path: Path, vol_db: float = -4.9, dur: float = 4, size="160x90", fps
 
 
 def loud_of(f: Path) -> dict:
-    return scan_of(f)[1].loudness
+    lo = scan_of(f)[1].loudness
+    assert lo is not None, f"no loudness read from {f}"
+    return lo
 
 
 def tp(*args, env=None, timeout: float = 240) -> Res:
@@ -3118,6 +3367,7 @@ def c_inv17():
     rec = trec_of(d / "out.mp4") if (d / "out.mp4.transform.json").is_file() else {}
     out.append(pos(r.code == 0 and five_ok(r) and (d / "out.mp4").is_file() and rec.get("status") == "done"
                    and common.sha256_file(src) == sha0 and rec["input"]["sha256"] == sha0 and ev is not None
+                   and ev.loudness is not None
                    and abs(ev.loudness["integrated_lufs"] + 20.0) <= NORM_TOL and ev.loudness["true_peak_db"] <= -2.0
                    and rec["last_success"]["output"]["sha256"] == common.sha256_file(d / "out.mp4"),
                    f"normalize to -20 / -2: {r}; new file measures {ev.loudness if ev else None}; source sha unchanged; "
@@ -3126,7 +3376,8 @@ def c_inv17():
     r2 = tp("normalize", src, "--out", d / "named.mp4", "--rules", rf, "--target", "t_off")
     ev2 = scan_of(d / "named.mp4")[1] if (d / "named.mp4").is_file() else None
     rec2 = trec_of(d / "named.mp4") if (d / "named.mp4.transform.json").is_file() else {}
-    out.append(pos(r2.code == 0 and ev2 is not None and abs(ev2.loudness["integrated_lufs"] - T_OFF["lufs"]) <= NORM_TOL
+    out.append(pos(r2.code == 0 and ev2 is not None and ev2.loudness is not None
+                   and abs(ev2.loudness["integrated_lufs"] - T_OFF["lufs"]) <= NORM_TOL
                    and (rec2.get("params") or {}).get("from_rules", {}).get("target") == "t_off",
                    f"--rules + --target t_off (-20.5): {r2}; measures {ev2.loudness if ev2 else None}; params {rec2.get('params')}"))
     listing = lst(d)
@@ -3697,7 +3948,8 @@ def c_inv15():
 # "--target" (M3): the loudness target name in --rules, FK-R-17; transform.py normalize has its own list (PSM 5.1 names none)
 RENDER_FLAGS_51 = ["-o", "--duration", "--size", "--fps", "--audio", "--audio-expected", "--plan", "--profile", "--rules",
                    "--film-type", "--target", "--timeout", "--ready-timeout", "--check-timeout", "--keep-frames", "--start",
-                   "--gpu", "--json"]
+                   "--gpu", "--no-pagescan", "--json"]
+# "--no-pagescan" (2026-12-08): opt-out of the default page scan after the check (user ruling: scan every render)
 CHECK_FLAGS_51 = ["--duration", "--size", "--fps", "--profile", "--audio-expected", "--plan", "--plan-exemptions-only",
                   "--render-record", "--mounted-kit-hash", "--out-prefix", "--rules", "--film-type", "--target",
                   "--check-timeout", "--json"]
@@ -3745,7 +3997,9 @@ def c_inv5():
     files = sorted(TMP.rglob("*check.json"))
     if len(files) < 5:  # run alone: make a few
         d = fresh("inv5")
-        for nm, kw, ex in (("a.mp4", {}, EXP), ("b.mp4", {"pix": "yuvj420p"}, EXP), ("c.mp4", {"audio_s": 1.5}, EXP + ["--audio-expected", "no"])):
+        cases: list[tuple[str, dict[str, Any], list[str]]] = [
+            ("a.mp4", {}, EXP), ("b.mp4", {"pix": "yuvj420p"}, EXP), ("c.mp4", {"audio_s": 1.5}, EXP + ["--audio-expected", "no"])]
+        for nm, kw, ex in cases:
             check(mk_mp4(d / nm, **kw), *ex)
         files = sorted(TMP.rglob("*check.json"))
     allbad = {}
@@ -3843,7 +4097,102 @@ def c_qf_page():
             neg(m["QF-1c"] == 0 and m["QF-2"] == 0 and m["QF-6"] == 0 and m["QF-3"] == 0, f"negative page listed {m}")]
 
 
-QF_TL = {"product_state": [{"id": "ST1", "facts": {"slots": 5, "label": "Drop here", "open": True}, "source": "x"}],
+QF_BOB_POS_JS = """window.__setTime=function(t){
+  document.getElementById('c').style.transform='translateY('+(-6*Math.abs(Math.sin(Math.PI*t/0.625)))+'px)';
+  document.getElementById('w').style.transform='translateX('+(3*Math.sin(2*Math.PI*t/0.25))+'px)';
+};"""
+QF_BOB_NEG_JS = """window.__setTime=function(t){
+  document.getElementById('c').style.transform='translateY('+(-40*Math.min(1,t/4))+'px)';
+  document.getElementById('w').style.transform='translateX(0px)';
+};"""
+QF_BOB_BODY = ('<div id="c" style="position:absolute;left:60px;top:120px;width:60px;height:90px;background:#c63"></div>'
+               '<div id="w" style="position:absolute;left:200px;top:40px;font:24px Arial">Shake</div>')
+
+
+@control("QF-BOB", "QF-6 position channels (supply proposal D, r38): a beat-locked translateY bob and a 4 Hz "
+                   "translateX shake are listed / a still element and one slow 4 s slide are not")
+def c_qf_bob():
+    from _fk import pagescan as ps
+    d = fresh("qf_bob")
+    pp = write_page(d, QF_BOB_BODY, js=QF_BOB_POS_JS, name="pos.html")
+    np_ = write_page(d, QF_BOB_BODY, js=QF_BOB_NEG_JS, name="neg.html")
+    rp = run_tool("pagescan.py", [str(pp), "--duration", "5", "--size", "320x240", "--out-prefix", str(d / "pos"),
+                                  "--font-stride", "150"])
+    rn = run_tool("pagescan.py", [str(np_), "--duration", "5", "--size", "320x240", "--out-prefix", str(d / "neg"),
+                                  "--font-stride", "150"])
+    if rp.code not in (0, 3) or rn.code not in (0, 3):
+        return [Arm("error", False, f"pos {rp} {rp.err[-400:]}; neg {rn} {rn.err[-400:]}")]
+    P = json.loads((d / "pos.pagescan.json").read_text(encoding="utf-8"))["rows"]["QF-6"]["listed"]
+    N = json.loads((d / "neg.pagescan.json").read_text(encoding="utf-8"))["rows"]["QF-6"]["listed"]
+    what = sorted({p["what"] for p in P})
+    bob = [p for p in P if p["what"] == "shift-y"]
+    old = {"b": {k: ("<b>", 1.0, 1.0) for k in range(120)}}     # a 3-tuple series (no position) still reads
+    # period_s is coarse: the first window starts at the first extremum (QF-PURE reads a 0.5 s pulse as 0.411 s)
+    return [pos("shift-y" in what and "shift-x" in what and bob and abs(bob[0]["period_s"] - 0.625) < 0.15,
+                f"bob + shake page -> {[(p['element'], p['what'], p['period_s']) for p in P]}"),
+            neg(N == [], f"still element + one slow slide -> {N}"),
+            neg(ps.pulses(old, 30, []) == [], "3-tuple series without position: no channel added, no finding")]
+
+
+QF_FLOAT_POS_JS = """window.__setTime=function(t){
+  document.getElementById('c').style.transform='translateY('+(-6*Math.sin(t*1.3))+'px)';
+  document.getElementById('w').style.transform='translateX('+(5*Math.sin(2*Math.PI*t/3))+'px)';
+};"""
+QF_FLOAT_NEG_JS = """window.__setTime=function(t){
+  const e=Math.min(1,t/0.6), x=Math.max(0,Math.min(1,(t-6)/0.6));
+  document.getElementById('c').style.transform='translateY('+(40*(1-e*e*(3-2*e))-60*x*x)+'px)';
+  const g=Math.max(0,t-1)*30;
+  document.getElementById('w').style.transform='translateX('+(t<1?40:40*Math.exp(-g/2.5)*Math.cos(g*0.5))+'px)';
+};"""
+
+
+@control("QF-FLOAT", "QF-6 idle float (user 2026-12-07): a slow 4.8 s translateY sine bob and a 3 s translateX "
+                     "float are listed / an enter-hold-exit slide and a damped spring settle are not")
+def c_qf_float():
+    from _fk import pagescan as ps
+    d = fresh("qf_float")
+    pp = write_page(d, QF_BOB_BODY, js=QF_FLOAT_POS_JS, name="pos.html")
+    np_ = write_page(d, QF_BOB_BODY, js=QF_FLOAT_NEG_JS, name="neg.html")
+    rp = run_tool("pagescan.py", [str(pp), "--duration", "8", "--size", "320x240", "--out-prefix", str(d / "pos"),
+                                  "--font-stride", "240"])
+    rn = run_tool("pagescan.py", [str(np_), "--duration", "8", "--size", "320x240", "--out-prefix", str(d / "neg"),
+                                  "--font-stride", "240"])
+    if rp.code not in (0, 3) or rn.code not in (0, 3):
+        return [Arm("error", False, f"pos {rp} {rp.err[-400:]}; neg {rn} {rn.err[-400:]}")]
+    P = json.loads((d / "pos.pagescan.json").read_text(encoding="utf-8"))["rows"]["QF-6"]["listed"]
+    N = json.loads((d / "neg.pagescan.json").read_text(encoding="utf-8"))["rows"]["QF-6"]["listed"]
+    what = sorted({p["what"] for p in P})
+    sine = [math.sin(k / 30 * 1.3) * 6 for k in range(240)]
+    return [pos(what == ["float-x", "float-y"], f"slow bob + slow x float -> {[(p['element'], p['what'], p['period_s']) for p in P]}"),
+            neg(N == [], f"enter-hold-exit slide + damped spring -> {N}"),
+            pos(ps.idle_float(list(range(240)), sine, 30) is not None, "pure: 6 px sine at 1.3 rad/s is a float"),
+            neg(ps.idle_float(list(range(240)), [0.0] * 240, 30) is None, "pure: a still series is not a float")]
+
+
+@control("render-pagescan", "render.py runs pagescan by default (user 2026-12-08): the float page's Look line names "
+                            "PAGESCAN LISTED + float-y, render.json records it, exit code unchanged / the still page "
+                            "reads nothing listed / --no-pagescan says skipped and writes no scan")
+def c_render_pagescan():
+    d = fresh("render_pagescan")
+    dp, dn, ds = d / "pos", d / "neg", d / "skip"
+    for f, js in ((dp, QF_FLOAT_POS_JS), (dn, QF_FLOAT_NEG_JS), (ds, QF_FLOAT_POS_JS)):
+        f.mkdir()
+        write_page(f, QF_BOB_BODY, js=js)
+    sz = ["--duration", "8", "--size", "320x240"]
+    rp = run_tool("render.py", [dp / "index.html", "-o", dp / "final.mp4", *sz])
+    rn = run_tool("render.py", [dn / "index.html", "-o", dn / "final.mp4", *sz])
+    rs = run_tool("render.py", [ds / "index.html", "-o", ds / "final.mp4", *sz, "--no-pagescan"])
+    recp, recs = rec_of(dp).get("pagescan") or {}, rec_of(ds).get("pagescan") or {}
+    lp, ln, ls = rp.line("Look:"), rn.line("Look:"), rs.line("Look:")
+    return [pos(rp.code == 0 and five_ok(rp) and "PAGESCAN LISTED" in lp and "float-y" in lp
+                and "pagescan" in rp.line("Steps:") and (dp / "final.pagescan.json").is_file()
+                and recp.get("status") == "read" and recp.get("listed", {}).get("QF-6"), f"float page -> {lp[-200:]}; {recp}"),
+            neg(rn.code == 0 and "pagescan: nothing listed" in ln and "PAGESCAN" not in ln, f"still page -> {ln[-160:]}"),
+            neg(rs.code == 0 and "pagescan skipped (--no-pagescan)" in ls and not (ds / "final.pagescan.json").is_file()
+                and recs.get("status") == "skipped", f"--no-pagescan -> {ls[-120:]}; render.json pagescan {recs}")]
+
+
+QF_TL = {"product_state":[{"id": "ST1", "facts": {"slots": 5, "label": "Drop here", "open": True}, "source": "x"}],
          "assets": [{"id": "cap", "kind": "capture", "path": "assets/cap.png",
                      "required": {"min_visible_s": 2.0, "no_crop": True}}],
          "tracks": {"picture": [{"id": "S2", "role": "feature", "shows_state": ["ST1"]}]}}
@@ -3930,7 +4279,8 @@ def c_qf_png():
     cx, cy, m = ps.ink_centroid(block, 0, 0, 0, 0)
     flat = ps.ink_centroid([[200.0] * 8 for _ in range(5)], 0, 0, 0, 0)
     return [neg(err < 1e-9 and len(got) == 10 and len(got[0]) == 9, f"10x9 image, filters 0-4: max luma error {err}"),
-            pos(abs(cx - 5.5) < 1e-9 and abs(cy - 2.5) < 1e-9 and m > 0, f"dark 4x2 block at (4,2): centroid ({cx}, {cy})"),
+            pos(cx is not None and cy is not None and abs(cx - 5.5) < 1e-9 and abs(cy - 2.5) < 1e-9 and m > 0,
+                f"dark 4x2 block at (4,2): centroid ({cx}, {cy})"),
             neg(flat == (None, None, 0.0), f"uniform box -> {flat}")]
 
 
@@ -3955,6 +4305,101 @@ def c_qf_plan():
     bad = fkspec.validate_plan({"schema_version": 1, "cuts": [{"t0": 1, "t1": 1.1}], "pulse": []})
     return [neg(ok == [], f"valid plan -> {ok}"),
             pos(any("why" in e for e in bad) and any("unknown key: pulse" in e for e in bad), f"invalid plan -> {bad}")]
+
+
+@control("QF-READ-PURE", "QF-9 resting cut / stable ancestor clip / 0.5 s text overlap and QF-10 zero held 0.5 s "
+                         "/ slide-in, wipe, nested text, identical twin, 0.2 s overlap, brief zero, static '0 errors'",
+         smoke=True)
+def c_qf_read_pure():
+    from _fk import pagescan as ps
+    fps, n = 30, 30
+
+    def fr(k, els):
+        return {"k": k, "els": els}
+
+    frames = []
+    for k in range(n):
+        els = {
+            "a": ("Cut", -20, 10, 80, 30, 0.8, 1.0, 1.0, set()),                         # resting, 80 % inside
+            "b": ("Slide", -60 + 10 * k, 200, 40 + 10 * k, 220, min(1.0, (40 + 10 * k) / 100), 1.0, 1.0, set()),
+            "c": ("Clip", 10, 70, 110, 90, 1.0, 0.6, 1.0, set()),                         # stable 60 % clip
+            "d": ("Wipe", 10, 100, 110, 120, 1.0, min(1.0, k / 29), 1.0, set()),          # growing reveal
+            "e": ("Alpha", 150, 10, 250, 30, 1.0, 1.0, 1.0, set()),
+            "f": ("Beta", 200, 15, 300, 35, 1.0, 1.0, 1.0, set()),                        # overlaps e by 0.375
+            "g": ("Hello", 150, 50, 260, 70, 1.0, 1.0, 1.0, set()),
+            "h": ("world", 200, 50, 250, 70, 1.0, 1.0, 1.0, {"g"}),                       # nested in g
+            "i": ("Glow", 150, 90, 200, 110, 1.0, 1.0, 1.0, set()),
+            "j": ("Glow", 151, 91, 201, 111, 1.0, 1.0, 1.0, set()),                      # identical twin
+            "p": ("URL", -40 - 2 * k, 230, 260 - 2 * k, 290, (260 - 2 * k) / (300 - 0), 1.0, 0.22, set()),  # faint
+            #     ghost drifting 2 px/frame off the left edge (r17 H shape)
+            "q": ("Faint", 400, 230, 460, 250, 1.0, 1.0, 0.1, {"zz"}),                     # 0.1 opacity: not read
+            "r": ("嗨，我是", 534, 386, 713, 451, 1.0, 1.0, 1.0, set()),                  # s9 stacked lines: line
+            "s": ("巴哲！", 534, 417, 814, 552, 1.0, 1.0, 1.0, set()),                    # boxes touch, glyphs do not
+            "u": ("Hidden", -20, 330, 80, 350, 0.8, 1.0, 1.0, set(), 1),                  # resting cut, covered
+        }
+        if k < 6:
+            els["m"] = ("Brief", 150, 130, 200, 150, 1.0, 1.0, 1.0, set())
+            els["o"] = ("Other", 160, 132, 210, 152, 1.0, 1.0, 1.0, set())              # 0.2 s overlap
+        frames.append(fr(k, els))
+    got = ps.readability(frames, fps)
+    kinds = sorted((g["kind"], g.get("element") or tuple(g["elements"])) for g in got)
+    want = [("clipped", "c"), ("out_of_frame", "a"), ("out_of_frame", "p"), ("overlap", ("e", "f"))]
+
+    def ser(texts):                    # (k, txt, x, y, w, h, opacity, scale, cx, cy, mass)
+        return [(k, t, 0, 0, 10, 10, 1.0, 1.0, None, None, 0.0) for k, t in enumerate(texts)]
+    ts = {"held": ser(["0"] * 15 + [str(5 * i) for i in range(1, 16)]),
+          "brief": ser(["0"] * 3 + [str(5 * i) for i in range(1, 28)]),
+          "static": ser(["0 errors"] * 30),
+          "flicker": ser((["0"] * 6 + ["1"] * 4) * 3),                   # s9 binary rain: back to 0 twice
+          "bit": ser(["0"] * 15 + ["1"] * 15)}                           # s9 bit cell: 0 -> 1 once, two values
+    cz = ps.counter_zero(ts, fps)
+    return [pos(kinds == want, f"QF-9 listed {kinds}"),
+            neg(not any(x[1] in ("b", "d", ("g", "h"), ("i", "j"), ("m", "o"), ("r", "s"), "u") for x in kinds),
+                f"slide-in, wipe, nested, twin, 0.2 s overlap, stacked lines, covered not listed: {kinds}"),
+            pos(len(cz) == 1 and cz[0]["element"] == "held" and cz[0]["hold_s"] == 0.5, f"QF-10 -> {cz}"),
+            neg(all(c["element"] == "held" for c in cz), f"brief zero, static '0 errors', flicker, bit cell not listed: {cz}")]
+
+
+QF_READ_POS = ('<div style="position:absolute;left:-30px;top:20px;font:20px Arial">Cut headline</div>'
+               '<div style="position:absolute;left:20px;top:60px;width:60px;height:30px;overflow:hidden">'
+               '<span style="font:20px Arial;white-space:nowrap">Clipped label text</span></div>'
+               '<div style="position:absolute;left:20px;top:120px;font:20px Arial">Alpha label</div>'
+               '<div style="position:absolute;left:40px;top:126px;font:20px Arial">Beta label</div>'
+               '<div id="c" style="position:absolute;left:200px;top:200px;font:20px Arial">0</div>')
+QF_READ_POS_JS = ("window.__setTime=function(t){document.getElementById('c').textContent="
+                  "t<1?'0':String(Math.round((t-1)*50));};")
+QF_READ_NEG = ('<div id="s" style="position:absolute;top:20px;font:20px Arial">Slide headline</div>'
+               '<div id="w" style="position:absolute;left:20px;top:60px;width:0;height:30px;overflow:hidden">'
+               '<span style="font:20px Arial;white-space:nowrap">Wiped label</span></div>'
+               '<p style="position:absolute;left:20px;top:110px;margin:0;font:18px Arial">Hello <b>world</b></p>'
+               '<div style="position:absolute;left:20px;top:150px;font:20px Arial;color:#888">Glow</div>'
+               '<div style="position:absolute;left:21px;top:151px;font:20px Arial">Glow</div>'
+               '<div style="position:absolute;left:-30px;top:185px;font:20px Arial">Covered cut</div>'
+               '<div style="position:absolute;left:0;top:180px;width:150px;height:40px;background:#fff"></div>'
+               '<div id="c" style="position:absolute;left:200px;top:200px;font:20px Arial">0</div>')
+QF_READ_NEG_JS = ("window.__setTime=function(t){document.getElementById('s').style.left=Math.min(20,-150+t*200)+'px';"
+                  "document.getElementById('w').style.width=Math.min(200,t*150)+'px';"
+                  "document.getElementById('c').textContent=t<0.1?'0':String(Math.round(t*50));};")
+
+
+@control("QF-READ", "pagescan QF-9/QF-10 on a page with resting cut text, a clipped label, two overlapping labels and "
+                    "a counter held at 0 for 1 s / slide-in, wipe reveal, nested text, glow twin, immediate count")
+def c_qf_read():
+    d = fresh("qf_read")
+    pp = write_page(d, QF_READ_POS, js=QF_READ_POS_JS, name="pos.html")
+    np_ = write_page(d, QF_READ_NEG, js=QF_READ_NEG_JS, name="neg.html")
+    res = {}
+    for nm, page in (("pos", pp), ("neg", np_)):
+        r = run_tool("pagescan.py", [str(page), "--duration", "3", "--size", "320x240", "--fps", "10",
+                                     "--out-prefix", str(d / nm), "--font-stride", "30"])
+        if r.code not in (0, 3):
+            return [Arm("error", False, f"{nm} {r} {r.err[-400:]}")]
+        res[nm] = json.loads((d / f"{nm}.pagescan.json").read_text(encoding="utf-8"))["rows"]
+    pk = sorted({x["kind"] for x in res["pos"]["QF-9"].get("listed", [])})
+    return [pos(pk == ["clipped", "out_of_frame", "overlap"] and len(res["pos"]["QF-10"].get("listed", [])) == 1,
+                f"positive page QF-9 kinds {pk}, QF-10 {res['pos']['QF-10'].get('listed')}"),
+            neg(not res["neg"]["QF-9"].get("listed") and not res["neg"]["QF-10"].get("listed"),
+                f"negative page QF-9 {res['neg']['QF-9'].get('listed')}, QF-10 {res['neg']['QF-10'].get('listed')}")]
 
 
 def main(argv=None) -> int:

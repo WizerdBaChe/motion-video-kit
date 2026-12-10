@@ -66,13 +66,17 @@ class LoadReport:                     # mutable during capture
     blocked_requests: list = field(default_factory=list)
     console: list = field(default_factory=list)
     console_truncated: bool = False
+    glyph_fallback: dict | None = None     # FK-R-21 facts (capture.PlaywrightBackend.glyph_fallback_report), None = not probed
 
     def to_json(self) -> dict:
-        return {"ready_shape": self.ready_shape,
-                "fonts": [{"family": f.family, "src": f.src, "status": f.status} for f in self.fonts],
-                "font_families": [f.to_json() for f in self.font_families],
-                "local_files": list(self.local_files), "blocked_requests": list(self.blocked_requests),
-                "console": list(self.console), "console_truncated": self.console_truncated}
+        out = {"ready_shape": self.ready_shape,
+               "fonts": [{"family": f.family, "src": f.src, "status": f.status} for f in self.fonts],
+               "font_families": [f.to_json() for f in self.font_families],
+               "local_files": list(self.local_files), "blocked_requests": list(self.blocked_requests),
+               "console": list(self.console), "console_truncated": self.console_truncated}
+        if self.glyph_fallback is not None:
+            out["glyph_fallback"] = self.glyph_fallback
+        return out
 
 
 @dataclass(frozen=True)
@@ -97,6 +101,7 @@ class RenderArgs:
     target: str | None = None      # M3: name of a rules-file loudness target the check compares against (FK-R-17)
     start_s: Fraction = Fraction(0)  # window render: frame i shows page time start + i/fps (agent-review design M2)
     gpu: bool = False                # capture on the hardware GPU (opt-in; default stays software rendering)
+    pagescan: bool = True            # run pagescan.py on the page after the check (default on, user ruling 2026-12-08)
 
 
 @dataclass(frozen=True)
@@ -162,6 +167,7 @@ class RunSummary:
     fps: float | None = None
     previous_kept: bool = False
     display_dir: str = ""            # the output folder as the caller wrote it, with a trailing "/" (or "")
+    pagescan: str | None = None      # one-line pagescan result shown on the Look line (None = not run)
 
 
 @dataclass(frozen=True)

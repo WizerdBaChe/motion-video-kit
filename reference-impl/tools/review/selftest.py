@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -33,10 +34,34 @@ def check(name: str, arm: str, ok: bool, detail: str = ""):
     print(f"{'PASS' if ok else 'FAIL'} {name} [{arm}] {detail}")
 
 
-def run(*args) -> tuple[int, str]:
+def run(*args, env=None) -> tuple[int, str]:
     p = subprocess.run([sys.executable, "-X", "utf8", str(HERE / "review.py"), *map(str, args)],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     return p.returncode, p.stdout + p.stderr
+
+
+# The Q012 round-2 relations file as it was committed (works repo e96f058): a_s / b_s / intent, refused only at G2
+Q012_RELATIONS = {"schema_version": 1, "relations": [
+    {"id": "R1", "kind": "bookend", "a_s": [1.0, 3.0], "b_s": [55.0, 59.0],
+     "intent": "the opening header framing returns at S5, now with both finished branches below it"},
+    {"id": "R2", "kind": "callback", "a_s": [15.5, 17.5], "b_s": [55.5, 58.5],
+     "intent": "the accent underline on the header returns as the two rule chips"}]}
+MD_CLEAN = "# 分鏡\n\n| 鏡 | 內容 |\n|---|---|\n| S1 | 產品名一個字一個字出現 |\n| S2 | 游標點下時間軸，那一格亮起 |\n"
+MD_DIRECTIVE = "# 分鏡\n\n| 鏡 | 內容 |\n|---|---|\n| S1 | 產品名放在右下角，字高 48px |\n| S2 | 游標點下時間軸 |\n"
+# CB-10 concept: every treatment class use/omit + reason, a used class names what it serves, promise and payoff
+CONCEPT_OK = ("# picture concept\nthe field turns from red to blue\n\npromise: S1 the product name\npayoff: S2 the lit frame\n\n"
+              "## Treatments\n\n| class | decision | serves | reason |\n|---|---|---|---|\n"
+              "| camera | omit | - | one flat stage |\n| transition | use | S1->S2 | the cut is the click |\n"
+              "| text-motion | use | S1 | the name draws itself |\n| object-motion | omit | - | nothing moves on its own |\n"
+              "| sound | omit | - | silent cut |\n| colour | use | S2 | red to blue marks the change |\n")
+
+
+def md_film(root: Path, name: str, files: dict) -> Path:
+    film = root / name
+    film.mkdir(parents=True)
+    for fn, text in files.items():
+        (film / fn).write_text(text, encoding="utf-8")
+    return film
 
 
 def rgb(png: Path) -> tuple:
@@ -65,7 +90,22 @@ def finding(fid, window, severity="POLISH", kind="feel", ref="", where="headline
             "basis": {"kind": kind, "ref": ref}}
 
 
+def provider_contracts() -> None:
+    """Supply proposal G2 (~/.claude/tools/cross-contracts): what other repos use from this lab still exists under the
+    same names, checked on THIS checkout (--root), so a rename on a feature branch fails here before the merge."""
+    cc = Path.home() / ".claude" / "tools" / "cross-contracts" / "contracts.py"
+    if not cc.is_file():
+        print(f"skip cross-contracts (not at {cc.as_posix()})")
+        return
+    r = subprocess.run([sys.executable, "-X", "utf8", str(cc), "check", "--provider", "motion-video-lab",
+                        "--root", str(HERE.parents[1])], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace")
+    check("cross-contracts: rows this lab provides still hold", "negative", r.returncode == 0,
+          (r.stdout.strip().splitlines()[-1:] or [r.stderr[-200:]])[0] if r.returncode == 0 else r.stdout.strip())
+
+
 def main() -> int:
+    provider_contracts()
     root = Path(tempfile.mkdtemp(prefix="review_selftest_"))
     try:
         film = make_film(root)
@@ -159,6 +199,34 @@ def main() -> int:
         g0 = json.loads((film / "review" / "G0-1.findings.json").read_text(encoding="utf-8"))
         g0["findings"] = [finding("G0-1-01", None, where="A", change="key 0.5 s later")]
         put(film, "G0-1.findings.json", g0)
+        # M5: G0 output = storyboard findings + G0-concept.md + relations.json; a G0 round without the concept fails check
+        code, out = run("check", film)
+        check("G0 round without G0-concept.md is an error", "positive",
+              code == 1 and "G0-concept.md" in out, out.strip().splitlines()[0][:140])
+        (film / "review" / "G0-concept.md").write_text(" \n\n", encoding="utf-8")
+        code, out = run("check", film)
+        check("G0-concept.md with only whitespace is an error", "positive", code == 1 and "G0-concept.md" in out, "")
+        # CB-10: a concept with prose only (the pre-CB-10 shape) is refused, the value the defect changes is named
+        cpath = film / "review" / "G0-concept.md"
+        cpath.write_text("# picture concept\nthe field turns from red to blue\n", encoding="utf-8")
+        code, out = run("check", film)
+        check("CB-10 concept without a treatments table or promise/payoff is an error", "positive",
+              code == 1 and "Treatments" in out and "promise:" in out and "payoff:" in out, out.strip().splitlines()[0][:160])
+        bad = (CONCEPT_OK.replace("| sound | omit | - | silent cut |\n", "")
+               .replace("| transition | use | S1->S2 |", "| transition | use | - |")
+               .replace("| camera | omit | - | one flat stage |", "| camera | maybe | - | one flat stage |")
+               .replace("| object-motion | omit | - | nothing moves on its own |", "| object-motion | omit | - | |"))
+        cpath.write_text(bad, encoding="utf-8")
+        code, out = run("check", film)
+        check("CB-10 missing class, use without purpose, bad decision, omit without reason: each named", "positive",
+              code == 1 and "lacks sound" in out and "transition: use names no line" in out
+              and "camera: decision 'maybe'" in out and "object-motion: omit has no reason" in out, out.strip()[:200])
+        cpath.write_text(CONCEPT_OK.replace("payoff: S2 the lit frame", "payoff: none"), encoding="utf-8")
+        code, out = run("check", film)
+        check("CB-10 payoff: none is an error", "positive", code == 1 and "payoff:" in out and "promise:" not in out, "")
+        cpath.write_text(CONCEPT_OK, encoding="utf-8")
+        code, out = run("check", film)
+        check("CB-10 complete concept checks clean", "negative", code == 0, out.strip().splitlines()[-1])
         (film / "film.timeline.json").write_text('{"edited": true}\n', encoding="utf-8")
         code, out = run("check", film)
         check("G0: storyboard edited after the findings still checks clean", "negative", code == 0,
@@ -186,6 +254,20 @@ def main() -> int:
         code, out = run("check", film)
         check("G3: snapshot changed after the findings (P-4)", "positive", code == 1 and "P-4" in out, "")
         snap.write_bytes(keep)
+
+        # ---- G3 in a works item: filmkit wrote check.md and the sheet beside page/, not build/
+        wk = root / "works-item"
+        (wk / "build").mkdir(parents=True)
+        (wk / "build" / "check.md").write_text("stale lab check\n", encoding="utf-8")
+        (wk / "page").mkdir()
+        for n, body in (("render.json", "{}"), ("check.md", "blocking: none\n"), ("sheet_1fps.png", "png")):
+            (wk / "page" / n).write_text(body, encoding="utf-8")
+        arts = R.current_artefacts(wk, "G3")
+        check("G3: a works item's page/ render is snapshotted (newest render.json)", "positive",
+              len(arts) == 2 and {Path(a["path"]).stem.split("-")[0] for a in arts} == {"check", "sheet_1fps"}
+              and all((wk / a["path"]).read_bytes() != b"stale lab check\n" for a in arts), str(arts))
+        check("G3: with no render.json the lab build/ folder is used", "negative",
+              R.render_dir(film) == film / "build", str(R.render_dir(film)))
 
         # ---- rounds 2 and 3, then the cap (INV-R6, INV-R7)
         code, out = run("new", film, "G2")
@@ -276,6 +358,127 @@ def main() -> int:
         put(film2, "G2-1.findings.json", g2r)
         code, out = run("check", film2)
         check("R window answered -> clean", "negative", code == 0, out.strip().splitlines()[-1])
+
+        # ---- M9 (a): relations.json is format-checked by `check` and `new G0`, not only at G2
+        film3 = make_film(root / "relcheck")
+        put_dir = film3 / "review"
+        put_dir.mkdir()
+        code, out = run("check", film3)
+        check("no relations.json -> check clean", "negative", code == 0, out.strip().splitlines()[-1])
+        put(film3, "relations.json", Q012_RELATIONS)           # a copy of the Q012 file
+        code, out = run("check", film3)
+        check("check refuses the Q012 relations shape (a_s / b_s / intent)", "positive",
+              code == 1 and "not fields" in out, out.strip().splitlines()[0][:160])
+        code, out = run("new", film3, "G0")
+        check("new G0 refuses the Q012 relations shape", "positive",
+              code == 1 and "not fields" in out and not list((film3 / "review").glob("G0-*.findings.json")), out.strip()[:160])
+        put(film3, "relations.json", {"relations": [{"id": "r1", "a": 1.0, "b": 4.5, "kind": "callback",
+                                                     "source": "declared", "what": "red comes back as blue"}]})
+        code, out = run("check", film3)
+        check("check passes a valid relations file", "negative", code == 0, out.strip().splitlines()[-1])
+        put(film3, "relations.json", {"relations": [{"id": "r1", "a": "clip:A", "b": "clip:NOPE", "kind": "callback",
+                                                     "source": "declared", "what": "x"}]})
+        code, out = run("check", film3)
+        check("check refuses an anchor that names nothing in the resolved timeline", "positive",
+              code == 1 and "names nothing" in out, out.strip().splitlines()[0][:160])
+        put(film3, "relations.json", {"relations": [{"id": "r1", "a": 1.0, "b": 9.0, "kind": "callback",
+                                                     "source": "declared", "what": "x"}]})
+        code, out = run("check", film3)
+        check("check refuses a relation past the film end", "positive", code == 1 and "film end" in out, "")
+
+        # ---- M9 (b): G2 windows resolve key:<id> / clip:<id> anchors to seconds; seconds keep working
+        put(film3, "relations.json", {"relations": [
+            {"id": "ra", "a": "key:K-A", "b": "clip:B", "kind": "callback", "source": "declared", "what": "red returns as blue"},
+            {"id": "rs", "a": 1.0, "b": 4.5, "kind": "callback", "source": "declared", "what": "same, in seconds"}]})
+        code, out = run("windows", film3, "--only", "R-ra,R-rs")
+        wi = json.loads((film3 / "review" / "windows" / "index.json").read_text(encoding="utf-8"))["windows"] if code == 0 else {}
+        ra, rs_ = wi.get("R-ra", {}), wi.get("R-rs", {})
+        check("anchors key:K-A / clip:B resolve to 1.0 s and 3.0 s", "positive",
+              code == 0 and (ra.get("a"), ra.get("b")) == (1.0, 3.0) and ra.get("a_anchor") == "key:K-A",
+              f"exit {code}; {ra.get('a')} {ra.get('b')}")
+        check("seconds relation still resolves unchanged", "negative", (rs_.get("a"), rs_.get("b")) == (1.0, 4.5), str(rs_.get("a")))
+        put(film3, "relations.json", {"relations": [
+            {"id": "rb", "a": "clip:B", "b": "key:K-A", "kind": "callback", "source": "declared", "what": "wrong way round"}]})
+        code, out = run("windows", film3, "--only", "R-rb")
+        check("anchors resolving to a >= b are refused", "positive", code == 1 and "a < b" in out, out.strip()[:140])
+        put(film3, "relations.json", {"relations": [
+            {"id": "rc", "a": "clip:A", "b": "clip:ZZ", "kind": "callback", "source": "declared", "what": "x"}]})
+        code, out = run("windows", film3, "--only", "R-rc")
+        check("an unknown anchor is refused at windows", "positive", code == 1 and "names nothing" in out, out.strip()[:140])
+        code, out = run("new", film3, "G2")
+        check("new G2 refuses an unknown anchor too", "positive", code == 1 and "names nothing" in out, out.strip()[:140])
+
+        # ---- M4: G0 from a markdown storyboard
+        f1 = md_film(root / "md", "one", {"分鏡.md": MD_CLEAN})
+        code, out = run("new", f1, "G0")
+        arts = json.loads((f1 / "review" / "G0-1.findings.json").read_text(encoding="utf-8"))["artefacts"] if code == 0 else []
+        snap = f1 / arts[0]["path"] if arts else f1 / "missing"
+        check("G0 from the one 分鏡*.md: round opened, snapshot in review/storyboard/ with its sha256", "positive",
+              code == 0 and snap.is_file() and snap.parent.name == "storyboard"
+              and arts[0]["sha256"] == R.sha256(f1 / "分鏡.md") and snap.suffix == ".md", f"exit {code}; {out.strip()[:120]}")
+        check("a clean markdown storyboard prints 0 warn rows", "negative",
+              "0 warn(s)" in out and "warn 分鏡" not in out, out.strip()[:200])
+        f2 = md_film(root / "md", "dir", {"分鏡.md": MD_DIRECTIVE})
+        code, out = run("new", f2, "G0")
+        check("a storyboard with a position and a px value prints warns and is NOT refused", "positive",
+              code == 0 and "warn 分鏡.md:5" in out and (f2 / "review" / "G0-1.findings.json").is_file(), out.strip()[:200])
+        f3 = md_film(root / "md", "two", {"分鏡.md": MD_CLEAN, "分鏡_v2.md": MD_CLEAN + "\n| S3 | 收尾 |\n"})
+        code, out = run("new", f3, "G0")
+        check("two 分鏡*.md and no --storyboard: refused, both named", "positive",
+              code == 1 and "分鏡.md" in out and "分鏡_v2.md" in out and not (f3 / "review").exists(), out.strip()[:160])
+        code, out = run("new", f3, "G0", "--storyboard", f3 / "分鏡_v2.md")
+        check("--storyboard picks one of several", "negative", code == 0 and (f3 / "review" / "G0-1.findings.json").is_file(), out.strip()[:120])
+        f4 = md_film(root / "md", "none", {})
+        code, out = run("new", f4, "G0")
+        check("no timeline and no markdown storyboard: refused", "positive", code == 1 and "storyboard" in out, out.strip()[:120])
+        code, out = run("new", f1, "G2", "--storyboard", f1 / "分鏡.md")
+        check("--storyboard on a gate other than G0 is refused", "positive", code == 1 and "G0 only" in out, out.strip()[:120])
+        code, out = run("check", f1)
+        check("G0 on markdown without G0-concept.md: check errors", "positive", code == 1 and "G0-concept.md" in out, "")
+        (f1 / "review" / "G0-concept.md").write_text(CONCEPT_OK, encoding="utf-8")
+        (f1 / "分鏡.md").write_text(MD_DIRECTIVE, encoding="utf-8")        # the live storyboard changes; the snapshot judged stays
+        code, out = run("check", f1)
+        check("G0 on markdown with the concept, live storyboard edited since: check clean", "negative", code == 0, out.strip().splitlines()[-1])
+
+        # ---- review checklists (tools/review/checklists.json): reading aids copied into the skeleton, never refused
+        g0md = json.loads((f1 / "review" / "G0-1.findings.json").read_text(encoding="utf-8"))
+        ids = {c["id"]: c["applies"] for c in g0md.get("checklists") or []}
+        check("G0 on a markdown storyboard (no film_type): story lists copied as unknown-film-type", "positive",
+              ids == {"G0-EMO": "unknown-film-type", "G0-CONT": "unknown-film-type"}, str(ids))
+        check("a skeleton carrying checklists still checks clean (see the check above)", "negative",
+              code == 0 and bool(ids), "")
+        ftf = root / "ft"
+        ftf.mkdir()
+        (ftf / "film.timeline.json").write_text(json.dumps({"decisions": {"film_type": {"value": "music-video"}}}),
+                                                encoding="utf-8")
+        got = [c["id"] for c in R.checklists_for("G0", R.film_type_of(ftf))]
+        check("music-video at G0: emotion gap and continuity lists apply", "positive",
+              got == ["G0-EMO", "G0-CONT"] and all(c["items"] for c in R.checklists_for("G0", "music-video")), str(got))
+        (ftf / "film.timeline.json").write_text(json.dumps({"decisions": {"film_type": {"value": "product-tour"}}}),
+                                                encoding="utf-8")
+        got = [c["id"] for c in R.checklists_for("G0", R.film_type_of(ftf))]
+        check("product-tour at G0: no story list", "negative", got == [], str(got))
+        got = [c["id"] for c in R.checklists_for("G2", "product-tour")]
+        check("any film at G2: the feedback-layer list applies", "positive", got == ["FX-LAYERS"], str(got))
+        check("G1 carries no list (stills: no motion to judge)", "negative", R.checklists_for("G1", "music-video") == [], "")
+        check("a missing checklists file gives no lists, no crash", "negative",
+              R.checklists_for("G0", "music-video", root / "absent.json") == [], "")
+
+        # ---- library missing: a notice, not a crash
+        home = root / "no-home"
+        home.mkdir()
+        env_nolib = {**os.environ, "USERPROFILE": str(home), "HOME": str(home)}
+        put(film3, "relations.json", Q012_RELATIONS)
+        code, out = run("check", film3, env=env_nolib)
+        check("work-structure library missing: check prints a notice, no crash, relations check skipped", "positive",
+              code == 0 and "notice: work-structure library not found" in out and "Traceback" not in out, out.strip()[:200])
+        f5 = md_film(root / "md", "nolib", {"分鏡.md": MD_DIRECTIVE})
+        code, out = run("new", f5, "G0", env=env_nolib)
+        check("work-structure library missing: G0 from markdown still opens, scan skipped with a notice", "negative",
+              code == 0 and "notice: work-structure library not found" in out, out.strip()[:200])
+
+        import selftest_reception  # reception check controls (docs/reception-check-design.md)
+        selftest_reception.controls(check, run, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     fails = [r for r in RESULTS if not r[2]]

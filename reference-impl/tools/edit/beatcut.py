@@ -2,6 +2,10 @@
 
 The grid comes from tools/beatgrid.py's own estimator (same limits: onset hop 11.6 ms, tempo 70-180 BPM prior-free).
 verify() measures a rendered film with beatgrid.analyse: each detected cut against the film's audio grid.
+
+beats_per_cut=2 is an UNMEASURED starting value, not a recommendation: T01 「做片時」(a) locks strong beats only and
+leaves the cap N unset until a round varies the lock count (techniques/T01-beat-alignment.md). Every 2 beats also cuts
+on non-bar beats. Measure first; state the value a film uses and why.
 """
 import json
 import sys

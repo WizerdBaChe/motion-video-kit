@@ -3,6 +3,7 @@ README.md
 _tl/__init__.py
 _tl/approve.py
 _tl/at.py
+_tl/brief.py
 _tl/common.py
 _tl/components.py
 _tl/currency.py

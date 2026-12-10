@@ -7,7 +7,9 @@ they judge, and refuses findings/response files that break the design's invarian
   python -X utf8 tools/review/review.py windows <film> [--only ID,..] [--page P] [--pre-k S --post-k S --pre-t S --post-t S]
       (also R windows, one pair sheet per relation in <film>/review/relations.json when that file exists)
   python -X utf8 tools/review/review.py stills  <film> [--only ID,..] [--page P]
-  python -X utf8 tools/review/review.py new     <film> G0|G1|G2|G3 [--author director|maker]
+  python -X utf8 tools/review/review.py new     <film> G0|G1|G2|G3 [--author director|maker] [--storyboard F]
+      (G0 judges film.timeline.json, or, when the film has none, a markdown storyboard: --storyboard F, else the
+       one 分鏡*.md in the film folder)
   python -X utf8 tools/review/review.py check   <film>
   python -X utf8 tools/review/review.py status  <film>
   python -X utf8 tools/review/review.py log     <film>
@@ -26,8 +28,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import reception  # noqa: E402  (the reception subcommand, docs/reception-check-design.md)
+
 LAB = Path(__file__).resolve().parents[2]
 RENDER = LAB / "tools" / "filmkit" / "render.py"
+WS_DIR = Path.home() / ".claude" / "tools" / "work-structure"      # shared format work-structure/1, never copied
 
 GATES = ("G0", "G1", "G2", "G3")
 MAX_ROUNDS = 3                                                  # INV-R6
@@ -40,12 +46,20 @@ DEFAULTS = {"pre_k": 1.5, "post_k": 1.5, "pre_t": 1.0, "post_t": 1.5}   # provis
 STRIP_FPS, STRIP_COLS, THUMB_W = 8, 6, 320
 STAGE_SKIP = {".filmkit", "render.json", "check.json", "check.md", "sheet_1fps.png"}
 # R windows (inter-shot relations, experiments/probe-inter-shot-relation-2026-11-03/REPORT.md): both ends of one
-# relation side by side, -0.5 / 0 / +0.5 s, A row above B row. Opt-in through review/relations.json.
-REL_KINDS = ("callback", "bookend", "replay", "motif", "setup-payoff")
-REL_SOURCES = ("declared", "detector")
+# relation side by side, -0.5 / 0 / +0.5 s, A row above B row. Declared in review/relations.json; kinds, sources and
+# the shape check come from the shared library (wslib.REL_KINDS / REL_SOURCES / check_relations).
 REL_OFFSETS = (-0.5, 0.0, 0.5)
 PAIR_W, PAIR_PAD, PAIR_HEAD, PAIR_LABEL = 480, 8, 28, 20
 FINDINGS_RE = re.compile(r"^(G[0-3])-([0-9]+)\.findings\.json$")
+CONCEPT = "G0-concept.md"      # the maker's G0 picture concept (M5), beside the G0 findings
+# CB-10 (borrow note docs/借鏡筆記_Editkin_20261126.md): the concept marks every treatment class use or omit with a
+# reason; a used class names what it serves (no purpose -> hold); promise and payoff are named.
+TREATMENTS = ("camera", "transition", "text-motion", "object-motion", "sound", "colour")
+TREAT_HEAD = re.compile(r"^#{2,6}\s*(treatments|動態處理)\b", re.I)
+TREAT_SKIP = {"treatment", "class", "category", "類別", "處理"}
+NO_VALUE = {"", "-", "—", "none", "n/a", "無"}
+PROMISE_RE = {k: re.compile(rf"^\s*[-*]?\s*(?:{k}|{zh})\s*[:：]\s*(.*)$", re.I)
+              for k, zh in (("promise", "承諾"), ("payoff", "兌現"))}
 
 
 class Refused(Exception):
@@ -70,6 +84,118 @@ def load_json(p: Path):
 def write_json(p: Path, obj) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def load_wslib():
+    """The shared work-structure module, or None when its folder is missing or does not import."""
+    if not WS_DIR.is_dir():
+        return None
+    if str(WS_DIR) not in sys.path:
+        sys.path.append(str(WS_DIR))
+    try:
+        import wslib
+    except Exception:  # noqa: BLE001 - any import failure means "not available"
+        return None
+    return wslib
+
+
+def ws_missing_notice(what: str) -> str:
+    return f"notice: work-structure library not found at {WS_DIR.as_posix()}; {what} not run"
+
+
+def load_resolved(film: Path):
+    """build/timeline.resolved.json, or None when the film has none yet (G0 runs before any build) or it is unreadable."""
+    p = film / "build" / "timeline.resolved.json"
+    if not p.is_file():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+CHECKLISTS = Path(__file__).resolve().parent / "checklists.json"
+
+
+def film_type_of(film: Path):
+    """decisions.film_type.value from film.timeline.json, or None (no timeline yet, unreadable, or not decided)."""
+    p = film / "film.timeline.json"
+    try:
+        v = json.loads(p.read_text(encoding="utf-8"))["decisions"]["film_type"]["value"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return v if isinstance(v, str) and v else None
+
+
+def checklists_for(gate: str, film_type, path: Path = CHECKLISTS) -> list[dict]:
+    """Reading aids for one gate (tools/review/checklists.json); a list restricted to story films is kept with
+    applies = unknown-film-type when the film_type is not known, so the reviewer decides. Never refuses."""
+    if not path.is_file():
+        return []
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    story = set(doc.get("story_film_types") or [])
+    out = []
+    for lst in doc.get("lists") or []:
+        if gate not in (lst.get("gate") or []):
+            continue
+        ft = lst.get("film_types")
+        if ft == "*":
+            applies = "all"
+        else:
+            allowed = story if ft == "story" else set(ft or [])
+            if film_type is None:
+                applies = "unknown-film-type"
+            elif film_type in allowed:
+                applies = f"film_type {film_type}"
+            else:
+                continue
+        out.append({"id": lst["id"], "title": lst.get("title", ""), "applies": applies,
+                    "items": [dict(i) for i in lst.get("items") or []]})
+    return out
+
+
+def anchor_set(resolved: dict) -> set:
+    """Every anchor the telling can answer: key:<id> and clip:<id> (picture and overlay)."""
+    out = {f"key:{k['id']}" for k in resolved.get("keys") or [] if isinstance(k, dict) and "id" in k}
+    out |= {f"clip:{c['id']}" for c in (resolved.get("picture") or []) + (resolved.get("overlay") or [])
+            if isinstance(c, dict) and "id" in c}
+    return out
+
+
+def anchor_seconds(resolved: dict, anchor: str):
+    """key:<id> -> the key frame's film time; clip:<id> -> the clip's start; None when nothing answers."""
+    kind, _, ident = anchor.partition(":")
+    if kind == "key":
+        for k in resolved.get("keys") or []:
+            if k.get("id") == ident:
+                return float(k["t"])
+    elif kind == "clip":
+        for c in (resolved.get("picture") or []) + (resolved.get("overlay") or []):
+            if c.get("id") == ident:
+                return float(c["t0"])
+    return None
+
+
+def relation_errors(film: Path, resolved: dict | None) -> list[str]:
+    """Format errors of review/relations.json by the shared library; [] when the file is absent. With a resolved
+    timeline the anchors and the film end are checked too, without one only the shape."""
+    p = film / "review" / "relations.json"
+    if not p.is_file():
+        return []
+    ws = load_wslib()
+    if ws is None:
+        print(ws_missing_notice("relations.json check"))
+        return []
+    try:
+        doc = load_json(p)
+    except Refused as e:
+        return [str(e)]
+    if not isinstance(doc, dict):
+        return ["review/relations.json: top level must be an object"]
+    end = float(resolved["film_end_s"]) if resolved else None
+    anchors = anchor_set(resolved) if resolved else None
+    rows = ws.check_relations(doc.get("relations"), "relations.json", doc.get("none_reason"), end, anchors)
+    return [f"{r['where']}: {r['msg']}" for r in rows if r["level"] == "error"]
 
 
 # ---------------------------------------------------------------- windows
@@ -142,42 +268,44 @@ def make_strip(frames: list[Path], fps: int, t0: float, mark: float | None, out:
     sheet.save(out)
 
 
-def plan_relations(film: Path, end: float) -> list[dict]:
-    """R windows from review/relations.json: {"relations": [{id, a, b, kind, source, what}]}. The file is the
-    maker's declared intent (G0) or detector candidates; this tool only renders and checks it, never finds them."""
+def relation_seconds(resolved: dict, v):
+    """A relation end as film seconds: a number as it is, key:<id> / clip:<id> through the resolved timeline."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    return anchor_seconds(resolved, v) if isinstance(v, str) else None
+
+
+def plan_relations(film: Path, resolved: dict) -> list[dict]:
+    """R windows from review/relations.json: {"relations": [{id, a, b, kind, source, what}]}, a and b in seconds or
+    an anchor key:<id> / clip:<id> resolved against the resolved timeline. The file is the maker's declared intent
+    (G0) or detector candidates; this tool only renders and checks it, never finds them."""
     p = film / "review" / "relations.json"
     if not p.is_file():
         return []
-    doc = load_json(p)
-    rels = doc.get("relations")
-    if not isinstance(rels, list):
-        raise Refused("review/relations.json: 'relations' must be a list")
-    if not rels and not str(doc.get("none_reason") or "").strip():
-        raise Refused("review/relations.json: an empty relations list needs none_reason (why no shot answers another)")
-    out, ids, errs = [], set(), []
-    for r in rels:
-        rid = r.get("id")
-        w = f"relations.json {rid}"
-        if not isinstance(rid, str) or not rid.strip() or rid in ids:
-            errs.append(f"{w}: id missing or repeated")
-        ids.add(rid)
-        try:
-            ta, tb = float(r.get("a")), float(r.get("b"))
-        except (TypeError, ValueError):
-            errs.append(f"{w}: a and b must be seconds")
-            continue
-        if not (0.0 <= ta < tb <= end):
-            errs.append(f"{w}: needs 0 <= a < b <= film end ({end} s)")
-        if r.get("kind") not in REL_KINDS:
-            errs.append(f"{w}: kind must be one of {', '.join(REL_KINDS)}")
-        if r.get("source") not in REL_SOURCES:
-            errs.append(f"{w}: source must be declared or detector")
-        if not str(r.get("what") or "").strip():
-            errs.append(f"{w}: what is empty (what in A does B answer)")
-        out.append({"id": f"R-{rid}", "kind": "R", "t": tb, "a": ta, "b": tb, "relation": r.get("kind"),
-                    "source": r.get("source"), "what": r.get("what"), "clip": None})
+    errs = relation_errors(film, resolved)
     if errs:
         raise Refused("; ".join(errs))
+    end = float(resolved["film_end_s"])
+    doc = load_json(p)
+    rels = doc.get("relations") if isinstance(doc, dict) else None
+    if not isinstance(rels, list):
+        raise Refused("review/relations.json: 'relations' must be a list")
+    out = []
+    for r in rels:
+        if not isinstance(r, dict):
+            raise Refused("review/relations.json: a relation must be an object")
+        w = f"relations.json {r.get('id')}"
+        ta, tb = relation_seconds(resolved, r.get("a")), relation_seconds(resolved, r.get("b"))
+        if ta is None or tb is None:
+            raise Refused(f"{w}: a and b must be seconds or an anchor key:<id> / clip:<id> of the resolved timeline")
+        if not (0.0 <= ta < tb <= end):
+            raise Refused(f"{w}: a = {ta:g} s, b = {tb:g} s; needs 0 <= a < b <= film end ({end} s)")
+        win = {"id": f"R-{r.get('id')}", "kind": "R", "t": tb, "a": ta, "b": tb, "relation": r.get("kind"),
+               "source": r.get("source"), "what": r.get("what"), "clip": None}
+        for side in ("a", "b"):
+            if isinstance(r.get(side), str):
+                win[f"{side}_anchor"] = r[side]
+        out.append(win)
     return out
 
 
@@ -223,7 +351,7 @@ def cmd_windows(film: Path, a) -> int:
     resolved = load_json(film / "build" / "timeline.resolved.json")
     d = {k: getattr(a, k) for k in DEFAULTS}
     end = float(resolved["film_end_s"])
-    wins = plan_windows(resolved, d) + plan_relations(film, end)
+    wins = plan_windows(resolved, d) + plan_relations(film, resolved)
     if a.only:
         want = set(a.only.split(","))
         wins = [w for w in wins if w["id"] in want]
@@ -321,9 +449,42 @@ def snapshot(film: Path, src: Path, folder: str) -> dict:
     return {"window": None, "path": rel(film, snap), "sha256": h}
 
 
-def current_artefacts(film: Path, gate: str) -> list[dict]:
+def pick_storyboard(film: Path, given: str | None) -> Path:
+    """The file G0 judges. --storyboard F wins (as given, else inside the film folder). Without it: film.timeline.json
+    when the film has one, else the one markdown storyboard 分鏡*.md in the film folder; several or none is refused."""
+    if given:
+        p = Path(given)
+        if not p.is_file() and (film / given).is_file():
+            p = film / given
+        if not p.is_file():
+            raise Refused(f"--storyboard {given}: file not found (as given, or inside the film folder)")
+        return p
+    tl = film / "film.timeline.json"
+    if tl.is_file():
+        return tl
+    found = sorted(film.glob("分鏡*.md"))
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        raise Refused("G0 needs film.timeline.json or a markdown storyboard (分鏡*.md in the film folder, or --storyboard F)")
+    raise Refused("G0 found several storyboards and will not choose: " + ", ".join(p.name for p in found)
+                  + "; name one with --storyboard F")
+
+
+def render_dir(film: Path) -> Path:
+    """The folder of the film's newest filmkit render: build/ in a lab round, page/ in a works item (filmkit writes
+    check.md and the sheet beside the page it rendered). The newer render.json wins; with none, build/."""
+    best: tuple[int, Path] | None = None
+    for d in (film / "build", film / "page"):
+        rj = d / "render.json"
+        if rj.is_file() and (best is None or rj.stat().st_mtime_ns > best[0]):
+            best = (rj.stat().st_mtime_ns, d)
+    return best[1] if best else film / "build"
+
+
+def current_artefacts(film: Path, gate: str, storyboard: Path | None = None) -> list[dict]:
     if gate == "G0":
-        return [snapshot(film, film / "film.timeline.json", "storyboard")]
+        return [snapshot(film, storyboard or film / "film.timeline.json", "storyboard")]
     if gate == "G1":
         idx = film / "review" / "stills" / "index.json"
         items = load_json(idx)["stills"] if idx.is_file() else {}
@@ -332,25 +493,48 @@ def current_artefacts(film: Path, gate: str) -> list[dict]:
         idx = film / "review" / "windows" / "index.json"
         items = load_json(idx)["windows"] if idx.is_file() else {}
         return [{"window": k, "path": v["strip"], "sha256": sha256(film / v["strip"])} for k, v in sorted(items.items())]
-    # G3: a re-render rewrites build/check.md and the sheet, so the round judges snapshots (P-4)
-    srcs = [film / "build" / n for n in ("check.md", "sheet_1fps.png")] + [film / "deliver" / "_review" / "side-by-side.png"]
+    # G3: a re-render rewrites check.md and the sheet, so the round judges snapshots (P-4)
+    rd = render_dir(film)
+    srcs = [rd / n for n in ("check.md", "sheet_1fps.png")] + [film / "deliver" / "_review" / "side-by-side.png"]
     return [snapshot(film, p, "film") for p in srcs if p.is_file()]
+
+
+def scan_storyboard_md(story: Path) -> None:
+    """CB-2 warn rows of a markdown storyboard, printed and never a refusal (a blind stage names what appears)."""
+    ws = load_wslib()
+    if ws is None:
+        print(ws_missing_notice("storyboard direction-word scan (CB-2)"))
+        return
+    rows = ws.scan_markdown(story.read_text(encoding="utf-8"), story.name)
+    for r in rows:
+        print(f"{r['level']} {r['where']}: {r['msg']}")
+    print(f"storyboard scan {story.name}: {len(rows)} warn(s) (CB-2; reading rows, not a refusal)")
 
 
 def cmd_new(film: Path, a) -> int:
     gate = a.gate
+    if a.storyboard and gate != "G0":
+        raise Refused("--storyboard applies to G0 only")
     if gate == "G2" and not (film / "review" / "relations.json").is_file():
         # default-on: relations are declared (or declared absent) before the window round, so R windows are
         # never an opt-in someone forgets (experiments/probe-inter-shot-relation-2026-11-03/REPORT.md)
         raise Refused("G2 needs review/relations.json: the relations the film intends (callback, bookend, replay, "
                       "motif, setup-payoff; a = earlier s, b = later s, what B answers in A), or "
                       '{"relations": [], "none_reason": "..."}; then run windows')
-    plan_relations(film, float(load_json(film / "build" / "timeline.resolved.json")["film_end_s"])) if gate == "G2" else None
+    if gate == "G2":
+        plan_relations(film, load_json(film / "build" / "timeline.resolved.json"))
+    elif gate == "G0":      # the maker declares relations at G0: a malformed file is refused before the round opens
+        errs = relation_errors(film, load_resolved(film))
+        if errs:
+            raise Refused("; ".join(errs))
+    story = pick_storyboard(film, a.storyboard) if gate == "G0" else None
     n = (rounds(film)[gate] or [0])[-1] + 1
     if n > MAX_ROUNDS:
         raise Refused(f"{gate} already has {MAX_ROUNDS} rounds (INV-R6): finish with status PASSED_WITH_OPEN, "
                       f"carry open BLOCKERs to the verdict")
-    arts = current_artefacts(film, gate)
+    arts = current_artefacts(film, gate, story)
+    if story is not None and story.suffix.lower() == ".md":
+        scan_storyboard_md(story)
     if n > 1:      # later rounds list only what changed since any earlier round of this gate (INV-R7)
         seen = {x["sha256"] for r in rounds(film)[gate]
                 for x in load_json(film / "review" / f"{gate}-{r}.findings.json").get("artefacts", [])}
@@ -360,9 +544,14 @@ def cmd_new(film: Path, a) -> int:
     author = a.author or ("maker" if gate == "G0" else "director")
     doc = {"schema_version": 1, "gate": gate, "round": n, "author": author, "artefacts": arts,
            "findings": [], "none": []}
+    lists = checklists_for(gate, film_type_of(film))
+    if lists:      # reading aids (tools/review/checklists.json): answered as ordinary findings, never checked
+        doc["checklists"] = lists
     p = film / "review" / f"{gate}-{n}.findings.json"
     write_json(p, doc)
     print(f"wrote {rel(film, p)}: {len(arts)} artefact(s); add findings, or a none entry per window")
+    for lst in lists:
+        print(f"checklist {lst['id']} ({lst['applies']}): {len(lst['items'])} question(s), answer as findings")
     return 0
 
 
@@ -448,6 +637,53 @@ def all_errors(film: Path) -> list[str]:
         errs += check_findings(film, p) if FINDINGS_RE.match(p.name) else [f"{p.name}: bad name"]
     for p in sorted(rv.glob("G*-*.response.json")):
         errs += check_response(film, p)
+    errs += relation_errors(film, load_resolved(film))
+    if rounds(film)["G0"]:
+        concept = rv / CONCEPT
+        if not concept.is_file() or not concept.read_text(encoding="utf-8").strip():
+            errs.append(f"review/{CONCEPT}: a G0 round exists but the maker's picture concept is missing or empty "
+                        f"(G0 output = storyboard findings + {CONCEPT} + relations.json)")
+        else:
+            errs += [f"review/{CONCEPT}: {e}" for e in concept_errors(concept.read_text(encoding="utf-8"))]
+    return errs
+
+
+def concept_errors(text: str) -> list[str]:
+    """CB-10 shape of the maker's concept: a treatments table and the promise / payoff lines."""
+    errs, rows, inside = [], {}, False
+    lines = text.splitlines()
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith("#"):
+            inside = bool(TREAT_HEAD.match(s))
+            continue
+        if not inside or not s.startswith("|") or re.fullmatch(r"[\s|:\-]+", s):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        cls = cells[0].strip("`*").lower()
+        if cls in TREAT_SKIP:
+            continue
+        rows[cls] = (cells + ["", "", ""])[1:4]
+    if not rows:
+        errs.append("no `## Treatments` table: one row per class (" + ", ".join(TREATMENTS) +
+                    ") as | class | use or omit | what it serves | reason | (CB-10)")
+    else:
+        miss = [c for c in TREATMENTS if c not in rows]
+        if miss:
+            errs.append("treatments table lacks " + ", ".join(miss) + " (every class is marked use or omit, CB-10)")
+        for cls, (dec, serves, reason) in rows.items():
+            d = dec.strip("`*").lower()
+            if d not in ("use", "omit"):
+                errs.append(f"treatment {cls}: decision {dec!r} is not use or omit")
+                continue
+            if reason.strip().lower() in NO_VALUE:
+                errs.append(f"treatment {cls}: {d} has no reason")
+            if d == "use" and serves.strip().lower() in NO_VALUE:
+                errs.append(f"treatment {cls}: use names no line, point or key it serves (no purpose -> hold, CB-10)")
+    for k, rx in PROMISE_RE.items():
+        vals = [m.group(1).strip() for m in map(rx.match, lines) if m]
+        if not any(v and v.lower() not in NO_VALUE for v in vals):
+            errs.append(f"no `{k}:` line naming the point that carries the {k} (CB-10)")
     return errs
 
 
@@ -549,16 +785,21 @@ def main(argv=None) -> int:
     s.add_argument("film")
     s.add_argument("gate", choices=GATES)
     s.add_argument("--author", choices=("director", "maker"))
+    s.add_argument("--storyboard", metavar="F", help="G0 only: the markdown storyboard to judge (default: "
+                   "film.timeline.json, else the one 分鏡*.md in the film folder)")
     for name in ("check", "status", "log"):
         sub.add_parser(name).add_argument("film")
     s = sub.add_parser("verdict")
     s.add_argument("film")
     s.add_argument("--note")
+    reception.add_parser(sub)
     a = p.parse_args(argv)
     film = Path(a.film)
     if not film.is_dir():
         print(f"refused: film folder not found: {film.as_posix()}")
         return 1
+    if a.cmd == "reception":
+        return reception.run(film, a)
     try:
         return {"windows": cmd_windows, "stills": cmd_stills, "new": cmd_new, "check": cmd_check,
                 "status": cmd_status, "log": cmd_log, "verdict": cmd_verdict}[a.cmd](film, a)

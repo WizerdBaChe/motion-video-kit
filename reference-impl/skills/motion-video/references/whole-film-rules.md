@@ -22,13 +22,15 @@ request's most literal reading, stated in `build/plan.md`):
 | 1 | Purpose / film type: intro ad, hype ad, product tour, explainer, profile | picks the skeleton; r14 made two detailed tours when an ad was wanted; r15 made an intro ad when a hype ad was wanted (`film-types.md` §1) |
 | 2 | Where it is shown (feed, site hero, talk, YouTube) | length, ratio, sound-off reading, cover |
 | 3 | What the viewer does after (download, remember the name, read docs) | the end card and its hold |
-| 4 | Audience: the five reader premises defined once in `~/.claude/references/design-axes/part-principles.md` §1; record their values in `build/plan.md` (unattended) or the approval record | §1; 2026-11-02: a deck with no fixed narrator or address mixed 她/你/我 |
+| 4 | Audience: every cell of the reader-premise table defined once in `~/.claude/references/design-axes/part-principles.md` §1 (its end-state cell 終點 takes item 3's value, written once); record their values in `build/plan.md` (unattended) or the approval record | §1; 2026-11-02: a deck with no fixed narrator or address mixed 她/你/我 |
 | 5 | The ONE thing to remember | an ad hits one point; a tour walks each feature |
 | 6 | Energy (calm / lively / hype) and ground. ASK it; never infer it from the product alone | §1; r14-r15 inferred "calm" for a privacy tool and the user wanted hype; r16: naming the energy moved tone and pace (moving share 0.41 -> 0.70) |
 | 7 | Materials and limits (real screens, logo, forbidden claims) | `build-and-export.md` §4 |
 | 8 | Content voice: marketing / social (slogans, a closing hook) or a light technical explainer | the same content reads either way; it is a choice made per film, not a film type (user r18, 2026-10-01). Cross-medium form: axis **I register** in `~/.claude/references/design-axes/axes.md` (marketing / social = `marketing`; which explainer value a light technical explainer maps to is not yet ruled); narration-script principles in `part-principles.md` §17 [added by a science-explainer project 2026-10-10, pointer only] |
 | 0 | Formal item or lab round? (formal = the author will send it out or hand it to someone; the one definition is in `<works>/README.md`) | a formal film is opened in works with `works_contract.py open` as the task's first write and must pass filmkit `--profile delivery-web` FK-R-18/19; it never lives only in the requesting project's folder (a book project 2026-10-11, formal-path design §4.5) |
 | 9 | Presentation form: paged (fixed page title per section, items appear and hold, section change = page change) or continuous-stage (one continuous stage, things enter, move, leave; the eye is led by camera, dimming or a moving character) | user r18: preferred the continuous-stage arm for its presentation, not its content (n=1); lab axis `presentation`. A film may also MIX the two; named mixes (stage-led opening then pages on the dimmed same stage, pages placed in one stage world, stage bookends around paged middle, anthology, beat-cut montage) with their fail conditions are in the lab's `docs/presentation-combinations.md` — case readings only, no effect evidence yet (user 2026-10-02) |
+| 10 | Main visual: what carries the whole film and stays in the viewer's sight from start to end — one object, one place, or one way of drawing (S9 v1: the mascot's assistant-interface stage). ASK it like the energy. It names WHAT carries the film, never where it sits (CB-2) and never requires a metaphor (the film-wide concept stays a candidate, §1) | user 2026-11-29 「要加主視覺定義跟詢問」: S9 v2's main visual silently became cards and nothing declared it, so nothing could catch it; it is the declaration the reception check's `RF-VISUAL` reads (lab `docs/reception-check-design.md`) |
+| 11 | What this production is for: `deliver` (a film the author sends out), `standalone-test` (a whole film made to test the method itself — flow, lead character, overall design — whose result is reviewed as a whole, e.g. S9 v2), `imitation` (redo a reference film's technique), `probe` (verify one technique, tool or parameter). Decided by what the result is used for, never by length. Machine key `production_use` (never `purpose`: that is item 1 and the lab taxonomy axis): top level of a works item's `state.json`, written by `works_contract.py open --production-use` (lab rounds are `imitation` / `probe` and carry no key) | user 2026-11-29 「只有獨立測試片要算…模仿手法或驗證的不用 即使是超長時間（所以不是用時間定義）」: fixed before production for stability and for the close-out review; picks the reception-check edition (`deliver` → lite, `standalone-test` → full, `imitation` / `probe` → none) |
 
 "介紹片" alone does not settle ad vs tour, and "廣告" alone does not settle intro vs hype: ask.
 
@@ -133,6 +135,30 @@ source: `docs/production-order.md` E and the storyboard field `motion_intent`.
 - Local and global agree: a transition that changes only the demo area while the
   headline card around it stays put reads as two layers doing separate things; move both,
   or use a whole-frame transition (user r14).
+- Between visually unrelated scenes, carry one element across the cut (a shared point or
+  shape) instead of a hard cut; enrich a scene by layering several assets, not only by a
+  richer prompt or one overlay (user 2026-11-26, lab criteria sheet G31: 「即使不相關的畫面還是可以靠點呈現來連接吧」).
+- Camera or stage motion (zoom, push, pan) appears only when it guides the eye to a target.
+  Every stylistic device (inverted card, camera move, per-object tremble) is used when the
+  script, text and topic call for it, never as a default (user 2026-11-26, G31: 「個別物件抖動的做法可以記著,但也是看情況運用的那類」).
+- A camera position (機位: where the camera stands, whose eye it is) carries its own meaning,
+  separate from a camera move's goal (where the eye is led) (user 2026-11-30, r31: 「"機位"的
+  定義也要有其意義(但跟運鏡的"目標"不同)」). When the story hangs on who is looking, show the
+  looker before its view (Branigan's point-of-view structure: glance shot, then object shot); a
+  view presented as someone's whose looker is never shown reads as no one's. r31: the three
+  films that gave the watcher a body (rooftop camera, drone, watch unit) were all read as stories
+  (user 4/5); the three with no visible looker (two planned "seen by the system itself") were
+  not (2-3/5; confounded with the B frame's other story rules, n = 3 each; lab
+  `experiments/r31-w27-mvstory/REPORT.md`).
+- A pilot or probe walks this design flow from §0 (why this film, what film) first and picks
+  its material from that goal, never the reverse, so a problem traces back to the step it
+  came from (user 2026-11-26, lab criteria sheet G32).
+- A trait that could read as a defect (marionette stiffness, on-twos stepping, tremble) is
+  decided at design time: either the film takes it as its style and pushes it all the way
+  (consistent, deliberate, a feature), or it is absent and any trace of it is a defect.
+  Half-way is the defect (user 2026-11-29 after r38: 「設計時要不要走某條路，要就得走到透，不然就放到錯誤缺陷來看待」).
+  Beat data handed to a maker covers which events lock to the beat (T01 「做片時」 (a): strong
+  beats only), never a licence to pulse every object (r38: all nine arms bobbed on the beat).
 - Crop product screens so their text reads at film size (r14 S's type and scale preferred
   over L's, user).
 - Demos never drag: real waits (probing, downloading) are sped up with the speed map in

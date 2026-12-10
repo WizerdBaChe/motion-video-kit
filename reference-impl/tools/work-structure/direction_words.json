@@ -1,0 +1,8 @@
+{
+  "schema": "direction-words/1",
+  "_note": "CB-2 word list (rules/creative-brief.md): words that name a POSITION, used by every blind-stage text check (post script, deck script, film storyboard, structure file). One copy; tools read this file, never paste it. A hit is a WARN, never a block: the tool cannot tell a position from a content use of the same word. Change = edit here, bump version, rerun selftest.py (positive control: Q012 round-1 storyboard; negative: round-2).",
+  "version": 1,
+  "zh": ["右下", "右上", "左下", "左上", "角落", "左側", "右側", "左邊", "右邊", "左格", "右格", "左右兩", "上方", "下方", "置中", "正中", "頂部", "底部", "左半", "右半", "往左", "往右", "往上", "往下", "向左", "向右", "向上", "向下", "畫面高", "畫面寬"],
+  "en_words": ["left", "right", "top", "bottom", "corner", "centered", "centred", "upper", "lower"],
+  "patterns": ["\\d+\\s*px", "\\bslot\\s*\\d+"]
+}

@@ -54,6 +54,8 @@ def five_lines(state: RunSummary, check: CheckResult | None) -> list[str]:
                     look += f"; {check.sheet.note}"
             else:
                 look = f"Look: sheet failed: {one_line(check.sheet.error or 'unknown', 200)}"
+        if state.pagescan:
+            look += f"; {state.pagescan}"
         notes = list(state.notes)
         if check is not None:
             notes += list(check.notes)

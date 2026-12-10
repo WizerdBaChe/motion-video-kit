@@ -46,7 +46,8 @@
         "lead": {"$ref": "#/$defs/num_ge0"},
         "tail": {"$ref": "#/$defs/num_ge0"},
         "line_gap": {"$ref": "#/$defs/num_ge0"},
-        "section_gap": {"$ref": "#/$defs/num_ge0"}
+        "section_gap": {"$ref": "#/$defs/num_ge0"},
+        "build": {"enum": ["clips", "page"], "description": "clips (default): every guided/free clip has clips/<id>.js before approve; page: the film is built as one time-driven page after approve, so approve needs no clip programs (user ruling 2026-11-29)"}
       }
     },
     "decision": {
@@ -66,7 +67,7 @@
         "film_type": {"allOf": [{"$ref": "#/$defs/decision"}, {"properties": {"value": {"type": "string", "pattern": "^[a-z0-9-]{1,40}$"}}}]},
         "audience": {"allOf": [{"$ref": "#/$defs/decision"}, {"properties": {"value": {"$ref": "#/$defs/nonempty"}}}]},
         "energy": {"allOf": [{"$ref": "#/$defs/decision"}, {"properties": {"value": {"enum": ["calm", "lively", "hype"]}}}]},
-        "rhythm_source": {"allOf": [{"$ref": "#/$defs/decision"}, {"properties": {"value": {"enum": ["narration", "content"]}}}]},
+        "rhythm_source": {"allOf": [{"$ref": "#/$defs/decision"}, {"properties": {"value": {"enum": ["narration", "content", "lyrics"]}}}]},
         "remember_one": {"allOf": [{"$ref": "#/$defs/decision"}, {"properties": {"value": {"$ref": "#/$defs/nonempty"}}}]},
         "ground": {"allOf": [{"$ref": "#/$defs/decision"}, {"properties": {"value": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}}}]},
         "voice": {"allOf": [{"$ref": "#/$defs/decision"}, {"properties": {"value": {"enum": ["marketing", "light-technical"]}}}]},
@@ -82,7 +83,7 @@
       "required": ["id", "kind", "path"],
       "properties": {
         "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$"},
-        "kind": {"enum": ["capture", "logo", "font", "music", "image", "data"]},
+        "kind": {"enum": ["capture", "logo", "font", "music", "image", "data", "footage"]},
         "path": {"$ref": "#/$defs/assetpath"},
         "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "license": {"type": "string"},
@@ -90,6 +91,13 @@
         "portrays": {
           "type": "object", "additionalProperties": false, "minProperties": 1,
           "properties": {"subject_name": {"$ref": "#/$defs/nonempty"}, "subject_logo": {"$ref": "#/$defs/nonempty"}}
+        },
+        "gen_route": {
+          "type": "object", "additionalProperties": false, "required": ["route", "why"],
+          "description": "How a generated image was made (TV-25, user ruling 2026-12-08): cutout-green = green-screen generation + cutout, for an object used on its own; native-ground = generated directly on the film's ground colour, for a whole frame",
+          "properties": {"route": {"enum": ["cutout-green", "native-ground"]},
+                         "ground": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+                         "why": {"$ref": "#/$defs/nonempty"}}
         },
         "required": {
           "type": "object", "additionalProperties": false, "description": "Required asset (TV-22, pagescan QF-8)",
@@ -176,7 +184,9 @@
           "properties": {"id": {"type": "string", "pattern": "^K[A-Za-z0-9-]{1,15}$"},
                          "at": {"$ref": "#/$defs/num_ge0"}, "role": {"enum": ["key", "breakdown"]},
                          "hold": {"$ref": "#/$defs/num_ge0"}, "what": {"type": "string", "pattern": "\\S"}}}},
-        "shows_state": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+        "shows_state": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "covers": {"type": "array", "description": "Structure node ids (work-structure/1) this clip says; read by TV-23 when structure.json exists.",
+                   "items": {"type": "string", "pattern": "^n-[a-z0-9][a-z0-9-]{0,39}$"}}
       }
     },
     "clip": {
@@ -197,7 +207,7 @@
         "at": true, "dur": true, "motion_intent": true, "freedom": true, "device": true, "headline": true, "visual": true,
         "data": true, "layout": true, "what": true, "claims": true, "camera": true, "ref_seg": true, "ref_what": true,
         "evidence": true, "override": true, "declares": true, "ground_exception": true, "intents": true, "keys": true,
-        "shows_state": true
+        "shows_state": true, "covers": true
       },
       "additionalProperties": false
     },
@@ -212,7 +222,7 @@
         "at": true, "dur": true, "motion_intent": true, "freedom": true, "device": true, "headline": true, "visual": true,
         "data": true, "layout": true, "what": true, "claims": true, "camera": true, "ref_seg": true, "ref_what": true,
         "evidence": true, "override": true, "declares": true, "ground_exception": true, "intents": true, "keys": true,
-        "shows_state": true
+        "shows_state": true, "covers": true
       },
       "additionalProperties": false
     },
@@ -240,7 +250,10 @@
         "picture": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/clip"}},
         "overlay": {"type": "array", "items": {"$ref": "#/$defs/overlay"}},
         "narration": {"type": "array", "items": {"$ref": "#/$defs/line"}},
-        "music": {"type": "null"},
+        "music": {"oneOf": [
+          {"type": "null"},
+          {"type": "object", "additionalProperties": false, "required": ["asset", "lyrics"],
+           "properties": {"asset": {"type": "string"}, "lyrics": {"type": "string"}}}]},
         "sfx": {"type": "array", "items": {"$ref": "#/$defs/sfx"}},
         "captions": {"oneOf": [
           {"type": "null"},

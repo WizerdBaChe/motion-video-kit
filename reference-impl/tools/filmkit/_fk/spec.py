@@ -42,9 +42,13 @@ def parse_size(text: str) -> tuple[int, int]:
 def frame_count(duration_s: float, fps: int) -> int:
     n = round(duration_s * fps)
     if abs(duration_s * fps - n) > 1e-6 or n < 1:
-        near = max(n, 1) / fps
+        n = max(n, 1)
+        near = n / fps
+        # repr, not :g: six significant digits (62.0667) is not itself a whole number of frames at 30 fps, so the
+        # suggestion would be refused by this very check; the repr round-trips and passes it
         raise SpecInvalid(f"duration {duration_s} s is not a whole number of frames at {fps} fps",
-                          hint=f"duration must be a whole number of frames at {fps} fps (e.g. {near:g} s)")
+                          hint=f"duration must be a whole number of frames at {fps} fps "
+                               f"(e.g. {near!r} s = {n} frames)")
     return n
 
 

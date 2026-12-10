@@ -14,6 +14,7 @@ import io  # noqa: E402
 import json  # noqa: E402
 
 from _tl import approve as AP  # noqa: E402
+from _tl import brief as BR  # noqa: E402
 from _tl import at as AT  # noqa: E402
 from _tl import components as C  # noqa: E402
 from _tl import currency as CU  # noqa: E402
@@ -224,11 +225,12 @@ def cmd_view(ctx: Ctx, out: Outcome):
     html = render_view(ctx.film, res, v, ctx.state, obj)
     p = ctx.film / "build" / "timeline.html"
     film_write(ctx.film, p, html)
+    film_write(ctx.film, BR.brief_path(ctx.film), BR.render_brief(obj, res))  # director brief, user ruling 2026-11-29
     rows = (v.get("static") or {}).get("rows", []) + (v.get("timed") or {}).get("rows", [])
     s = {"blocking": sum(r["bucket"] == "blocking" for r in rows), "look": sum(r["bucket"] == "look" for r in rows),
          "undetermined": sum(r["bucket"] == "undetermined" for r in rows)}
     out.steps = [("read resolved", True), ("read validate", True), ("page", True)]
-    out.result_line = f"page written ({len(res['picture'])} clips, {len(res['lines'])} lines)"
+    out.result_line = f"page written ({len(res['picture'])} clips, {len(res['lines'])} lines); director brief build/brief.md"
     out.check_line = _check_line(s, posix(ctx.film / "build" / "validate.json"))
     out.look_line = f"Look: {posix(p)} (pictures not judged by this tool)"
     out.outputs = {"page": posix(p)}

@@ -83,7 +83,7 @@ def resolved_of(film: Path) -> dict:
 # ---------------------------------------------------------------- fixtures
 FIXTURE_RULES = {
     "schema_version": 1,
-    "film_types": ["intro-ad", "hype-ad", "product-tour", "narrated-explainer", "data-showreel"],
+    "film_types": ["intro-ad", "hype-ad", "product-tour", "narrated-explainer", "data-showreel", "music-video"],
     "rules": [{"id": "end_hold", "range_s": [1.5, 2.5]}],
     "params": {"timeline": {"free_share_max": 0.30,
                             "stock_devices": ["particle-burst", "tunnel", "floating-card-pile", "glitch",
@@ -233,6 +233,20 @@ def make_film(parent: Path, name: str, t: dict | None = None, *, est: dict | Non
         (film / "clips").mkdir(exist_ok=True)
         (film / "clips" / f"{cid}.js").write_text(src, encoding="utf-8")
     return film
+
+
+def lyrics_on(t: dict) -> None:
+    """Formal-flow fix M3: make the base a lyric-driven film (song + measured lyric starts)."""
+    t["decisions"]["rhythm_source"] = {"value": "lyrics", "source": "user"}
+    t["decisions"]["film_type"] = {"value": "music-video", "source": "user"}
+    t["assets"] += [{"id": "song", "kind": "music", "path": "assets/song.wav", "license": "own"},
+                    {"id": "lyr", "kind": "data", "path": "assets/lyrics.json", "license": "own"}]
+    t["tracks"]["music"] = {"asset": "song", "lyrics": "lyr"}
+
+
+def lyrics_bytes(starts: list[float]) -> dict:
+    lines = [{"id": f"y{i + 1}", "t0": s} for i, s in enumerate(starts)]
+    return {"assets/song.wav": b"RIFF-fixture-song", "assets/lyrics.json": json.dumps({"lines": lines}).encode()}
 
 
 def V(*muts) -> dict:
@@ -637,6 +651,12 @@ def schema_fixtures() -> tuple[list, list]:
                                                                "source": "lobby:test#open"}]),
             set_clip("S2", shows_state=["ST1"]),
             lambda t: t["assets"][0].__setitem__("required", {"min_visible_s": 2.0, "no_crop": True}))),
+        ("covers on picture + overlay", V(fix_c1, set_clip("S2", covers=["n-see", "n-a1"]),
+                                          add_clip({"id": "O1", "role": "overlay", "at": 2.0, "dur": 1.5, "z": 1,
+                                                    "freedom": "guided", "device": {"family": "text-treatment"},
+                                                    "motion_intent": ["caption bar fades in"],
+                                                    "covers": ["n-see"]}, track="overlay"))),
+        ("lyrics rhythm + music track", V(fix_c1, lyrics_on)),
     ]
     invalid = [
         ("missing motion_intent key", V(fix_c1, set_clip("S1", motion_intent=DEL))),
@@ -662,6 +682,9 @@ def schema_fixtures() -> tuple[list, list]:
         ("key role unknown", V(fix_c1, set_clip("S2", keys=[{"id": "K1", "at": 0.5, "role": "hero", "what": "a"}]))),
         ("required unknown key", V(fix_c1, lambda t: t["assets"][0].__setitem__("required", {"seconds": 2}))),
         ("shows_state empty", V(fix_c1, set_clip("S2", shows_state=[]))),
+        ("covers bad node id", V(fix_c1, set_clip("S2", covers=["N-See"]))),
+        ("covers not a list", V(fix_c1, set_clip("S2", covers="n-see"))),
+        ("music extra key", V(fix_c1, lyrics_on, lambda t: t["tracks"]["music"].__setitem__("bpm", 120))),
     ]
     return valid, invalid
 
@@ -673,7 +696,7 @@ def schema_agreement(env: Env):
     schema = json.loads((LIB / "film.timeline.schema.json").read_text(encoding="utf-8"))
     rules = load_rules(env.rules)
     valid, invalid = schema_fixtures()
-    check("schema fixtures count", "negative", (len(valid), len(invalid)) == (11, 19), f"{len(valid)} + {len(invalid)}")
+    check("schema fixtures count", "negative", (len(valid), len(invalid)) == (13, 22), f"{len(valid)} + {len(invalid)}")
     for name, t in invalid:
         vrows = [r for r in M.validate_timeline(copy.deepcopy(t), rules=rules) if r["bucket"] == "blocking"]
         serr = schema_errors(t, schema, schema)
@@ -769,6 +792,53 @@ def tv2_sem4(env: Env):
     env.through(film)
     neg("TV-2 SEM-4 (base S2 dev 0.016667; S1 and a lineless feature not checked)",
         not any(x["id"].endswith(".sem4") for x in rows_of(film, "timed")), str(sorted(ids(rows_of(film, "timed")))))
+
+
+@control
+def tv1_lyrics_pairing(env: Env):
+    from _tl import model as M
+    from _tl.rules import load_rules
+    rules = load_rules(env.rules)
+    def keys(t):
+        return {r["message_key"] for r in M.validate_timeline(copy.deepcopy(t), rules=rules) if r["bucket"] == "blocking"}
+    pos("TV-1 lyrics rhythm without music track", "tv1.lyrics" in keys(V(fix_c1, lyrics_on,
+        lambda t: t["tracks"].__setitem__("music", None))), "")
+    pos("TV-1 music track with narration rhythm", "tv1.lyrics" in keys(V(fix_c1, lyrics_on,
+        set_decision("rhythm_source", "narration"))), "")
+    pos("TV-1 music.lyrics names a non-data asset", "tv1.anchor_target" in keys(V(fix_c1, lyrics_on,
+        lambda t: t["tracks"]["music"].__setitem__("lyrics", "song"))), "")
+    neg("TV-1 lyrics film pairs cleanly", not keys(V(fix_c1, lyrics_on)), str(keys(V(fix_c1, lyrics_on))))
+
+
+@control
+def tv2_sem4l(env: Env):
+    # probe: resolve once to read S2's cut moment, then place lyric starts on / off it
+    film = make_film(env.films, "sem4l-probe", V(fix_c1, lyrics_on), extra_files=lyrics_bytes([0.5]))
+    env.through(film)
+    cut = next(p["cut_moment"] for p in resolved_of(film)["picture"] if p["id"] == "S2")
+    film = make_film(env.films, "sem4l", V(fix_c1, lyrics_on), extra_files=lyrics_bytes([0.5, cut + 0.5]))
+    env.through(film)
+    r = next((x for x in rows_of(film, "timed") if x["id"] == "TV-2#S2.sem4l"), None)
+    pos("TV-2 SEM-4L cut 0.5 s off every lyric start", r is not None and r["bucket"] == "blocking", str(r and r["measured"]))
+    film = make_film(env.films, "sem4l-neg", V(fix_c1, lyrics_on), extra_files=lyrics_bytes([0.5, cut + 0.1]))
+    env.through(film)
+    neg("TV-2 SEM-4L cut 0.1 s from a lyric start", not any(x["id"].endswith(".sem4l") for x in rows_of(film, "timed")),
+        str(sorted(ids(rows_of(film, "timed")))))
+    # a missing file is already TV-1 tv1.asset at static; the timed row covers a present but unusable file
+    film = make_film(env.films, "sem4l-badfile", V(fix_c1, lyrics_on), extra_files=lyrics_bytes([2.0, 1.0]))
+    env.through(film)
+    pos("TV-2 SEM-4L lyric starts not increasing",any(x["message_key"] == "tv2.lyrics_file" for x in rows_of(film, "timed")),
+        str(sorted(ids(rows_of(film, "timed")))))
+    film = make_film(env.films, "sem4l-nan", V(fix_c1, lyrics_on),
+                     extra_files={"assets/song.wav": b"RIFF-fixture-song",
+                                  "assets/lyrics.json": b'{"lines": [{"id": "y1", "t0": 0.5}, {"id": "y2", "t0": NaN}]}'})
+    env.through(film)
+    pos("TV-2 SEM-4L a NaN lyric start is refused, not silently passed",
+        any(x["message_key"] == "tv2.lyrics_file" for x in rows_of(film, "timed")), str(sorted(ids(rows_of(film, "timed")))))
+    film = make_film(env.films, "sem4l-narr", V(fix_c1))
+    env.through(film)
+    neg("TV-2 SEM-4L not applied to a narration film", not any(x["id"].endswith(".sem4l") or x["message_key"] == "tv2.lyrics_file"
+        for x in rows_of(film, "timed")), "")
 
 
 def sem1_timeline(c_at: float) -> dict:
@@ -1322,6 +1392,8 @@ def make_valid(env: Env, name: str, t: dict, *, lib=None, clips=S2_PROG, est=BAS
 def approve(env: Env, film, by="user", lib=None, **kw):
     args = ["approve", film, "--by", by]
     if by == "user":
+        if kw.get("brief", True):
+            env.view(film, lib=lib)  # writes build/brief.md, which --by user requires (user ruling 2026-11-29)
         args += ["--note", kw.get("note", "使用者看過頁面，同意這版時間軸")]
     if kw.get("questions"):
         args += ["--questions", kw["questions"]]
@@ -1385,6 +1457,230 @@ def tv20_22(env: Env):
     env.static(film)
     pos("TV-22 id only as a prefix of another id (cap-sidebar) -> still unplaced",
         "TV-22#asset:cap" in ids(rows_of(film), "blocking"))
+    # TV-25 (user 2026-12-08): a generated image declares gen_route; the provenance run settings agree.
+    def gen_film(name, gen_route=None, rec_route=None, generated=True):
+        params = {} if rec_route is None else {"gen_route": rec_route}
+        prov = {"source": "generated" if generated else "footage", "params": params}
+        files = {"assets/obj.png": b"\x89PNG\r\n\x1a\nfixture-obj",
+                 "assets/obj.provenance.json": json.dumps(prov).encode("utf-8")}
+        a = {"id": "obj", "kind": "image", "path": "assets/obj.png"}
+        if gen_route is not None:
+            a["gen_route"] = gen_route
+        f = make_film(env.films, name, V(fix_c1, lambda t: t["assets"].append(a)), extra_files=files)
+        env.static(f)
+        return rows_of(f)
+    cg = {"route": "cutout-green", "why": "moves on its own"}
+    pos("TV-25 generated image without gen_route -> blocking", "TV-25#asset:obj" in ids(gen_film("tv25-miss"), "blocking"))
+    pos("TV-25 sheet cutout-green, record native-ground -> blocking",
+        "TV-25#asset:obj" in ids(gen_film("tv25-mis", cg, "native-ground"), "blocking"))
+    pos("TV-25 native-ground without ground -> blocking",
+        "TV-25#asset:obj" in ids(gen_film("tv25-gnd", {"route": "native-ground", "why": "whole frame"},
+                                          "native-ground"), "blocking"))
+    pos("TV-25 record without gen_route -> look", "TV-25#asset:obj" in ids(gen_film("tv25-old", cg), "look"))
+    neg("TV-25 sheet and record agree -> no row",
+        not any(r["check"] == "TV-25" for r in gen_film("tv25-ok", cg, "cutout-green")))
+    neg("TV-25 non-generated image without gen_route -> no row",
+        not any(r["check"] == "TV-25" for r in gen_film("tv25-foot", None, None, generated=False)))
+
+
+# ---------------------------------------------------------------- work-structure/1 (covers, TV-23, TV-24)
+# Pinned on lab de6fc04 (before `covers` existed) with scratchpad pin_hashes.py: the base fixture film "pin" without
+# covers must hash and resolve exactly as it did.
+PIN_TIMELINE_NSHA = "377bc00989b8daa121631a39764e9f38066bad85dd8516f1b28d60d4574c49e8"
+PIN_RESOLVED_NSHA = "424e06e541a8dd7d1999aa593e2015016d3f7123bd9ea6e2d40efb33c35b2b66"
+STRUCT_OK = {"schema": "work-structure/1", "work": "fx",
+             "nodes": [{"id": "n-name", "label": "the product name", "required": True},
+                       {"id": "n-see", "label": "a step becomes readable", "required": True},
+                       {"id": "n-restate", "label": "the line is said again"}],
+             "relations": [{"id": "r1", "kind": "bookend", "source": "declared", "a": "clip:S1", "b": "clip:E1",
+                            "what": "the name returns as the last thing said"}]}
+COVERS_OK = {"S1": ["n-name"], "C1": ["n-see"], "S2": ["n-see"], "E1": ["n-restate"]}
+
+
+def with_covers(mapping: dict):
+    def m(t):
+        for cid, cv in mapping.items():
+            clip_of(t, cid)["covers"] = list(cv)
+    return m
+
+
+def put_structure(film: Path, doc) -> None:
+    (film / "structure.json").write_text(doc if isinstance(doc, str) else json.dumps(doc, ensure_ascii=False, indent=2),
+                                         encoding="utf-8")
+
+
+def tv_rows(film: Path, check: str, bucket: str | None = None) -> list[dict]:
+    return [r for r in rows_of(film) if r["check"] == check and (bucket is None or r["bucket"] == bucket)]
+
+
+@control
+def covers_field(env: Env):
+    """Item 1: `covers` is a clip field (schema and validator agree on fixtures in schema_fixtures), and a film
+    without it keeps its normalized hashes."""
+    from _tl import model as M
+    from _tl.rules import load_rules
+    rules = load_rules(env.rules)
+    bad = [r for r in M.validate_timeline(V(fix_c1, set_clip("S2", covers=["n-a1"])), rules=rules) if r["bucket"] == "blocking"]
+    neg("covers: a clip with covers validates", not bad, str([r["id"] for r in bad]))
+    for label, val in (("bad id", ["N-1"]), ("not a list", "n-a"), ("non-string item", [3])):
+        bad = [r for r in M.validate_timeline(V(fix_c1, set_clip("S2", covers=val)), rules=rules) if r["bucket"] == "blocking"]
+        pos(f"covers: {label} -> blocking", bool(bad), str([r["id"] for r in bad]))
+    if load_ws() is None:
+        SKIPPED.append(("covers: validator pattern = wslib.NODE_ID_RE", "work-structure library not found"))
+    else:
+        pos("covers: validator pattern = wslib.NODE_ID_RE", M.COVERS_ID_RE.pattern == load_ws().NODE_ID_RE.pattern,
+            M.COVERS_ID_RE.pattern)
+    film = make_film(env.films, "pin", V(fix_c1))
+    h = NH.file_nsha(film / "film.timeline.json")
+    env.through(film, "resolve")
+    res = resolved_of(film)
+    res.pop("inputs")
+    neg("covers: film without covers keeps its timeline nsha (pinned on de6fc04)", h == PIN_TIMELINE_NSHA, h)
+    neg("covers: film without covers keeps its resolved nsha (pinned on de6fc04)",
+        NH.json_nsha(res) == PIN_RESOLVED_NSHA, NH.json_nsha(res))
+    film2 = make_film(env.films, "pin", V(fix_c1, with_covers(COVERS_OK)))
+    env.through(film2, "resolve")
+    res2 = resolved_of(film2)
+    res2.pop("inputs")
+    pos("covers: the field changes the timeline nsha (the control is not vacuous)",
+        NH.file_nsha(film2 / "film.timeline.json") != PIN_TIMELINE_NSHA)
+    neg("covers: resolve output does not carry covers", NH.json_nsha(res2) == PIN_RESOLVED_NSHA and "covers" not in json.dumps(res2))
+
+
+def load_ws():
+    """The shared library as the selftest itself sees it (not through the code under test), or None."""
+    d = Path.home() / ".claude" / "tools" / "work-structure"
+    if not d.is_dir():
+        return None
+    if str(d) not in sys.path:
+        sys.path.append(str(d))
+    try:
+        import wslib
+    except Exception:  # noqa: BLE001
+        return None
+    return wslib
+
+
+@control
+def tv23_structure(env: Env):
+    """Item 2: TV-23 over structure.json at the film root (the shared library judges; error -> blocking, warn -> look,
+    info -> info); absent file = no rows except one info row from LONG_FORM_S on."""
+    from _tl import validate_static as VS
+    if load_ws() is None:
+        SKIPPED.append(("tv23_structure", "work-structure library not found"))
+        return
+    # negative: complete structure and complete covers -> no TV-23 row at all
+    film = make_film(env.films, "tv23-neg", V(fix_c1, with_covers(COVERS_OK)))
+    put_structure(film, STRUCT_OK)
+    env.static(film)
+    neg("TV-23 complete structure + covers -> no row", not tv_rows(film, "TV-23"), str([r["id"] for r in tv_rows(film, "TV-23")]))
+    # negative: no structure.json on a short film -> no row (optional by ruling)
+    film = make_film(env.films, "tv23-none", V(fix_c1))
+    code, lines, _ = env.static(film)
+    neg("TV-23 no structure.json, short film -> no row, exit 0", not tv_rows(film, "TV-23") and code == 0, lines[0])
+    # positive: no structure.json on a film >= LONG_FORM_S -> one info row, never blocking
+    film = make_film(env.films, "tv23-long", V(fix_c1, set_meta(duration_policy="fixed", duration_s=200.0)))
+    code, lines, _ = env.static(film)
+    rs = tv_rows(film, "TV-23")
+    pos("TV-23 no structure.json, 200 s film -> one info row, exit 0",
+        [r["bucket"] for r in rs] == ["info"] and code == 0, str([(r["id"], r["bucket"]) for r in rs]))
+    film = make_film(env.films, "tv23-179", V(fix_c1, set_meta(duration_policy="fixed", duration_s=179.0)))
+    env.static(film)
+    neg("TV-23 no structure.json, 179 s film -> no row", not tv_rows(film, "TV-23"))
+    # positive: error -> blocking (unknown anchor, unknown covers id, uncovered required node, malformed node)
+    bad = json.loads(json.dumps(STRUCT_OK))
+    bad["relations"][0]["b"] = "key:KNOPE"
+    film = make_film(env.films, "tv23-anchor", V(fix_c1, with_covers(COVERS_OK)))
+    put_structure(film, bad)
+    code, _, _ = env.static(film)
+    pos("TV-23 relation anchor naming nothing -> blocking, exit 2",
+        any("names nothing" in r["measured"] for r in tv_rows(film, "TV-23", "blocking")) and code == CM.EXIT_BLOCKING)
+    film = make_film(env.films, "tv23-key-ok", V(fix_c1, with_covers(COVERS_OK),
+                                                set_clip("S2", keys=[{"id": "KS2", "at": 0.5, "role": "key", "what": "step lit"}])))
+    ok = json.loads(json.dumps(STRUCT_OK))
+    ok["relations"][0]["b"] = "key:KS2"
+    put_structure(film, ok)
+    env.static(film)
+    neg("TV-23 key:<id> anchor that exists -> no row", not tv_rows(film, "TV-23"), str([r["id"] for r in tv_rows(film, "TV-23")]))
+    film = make_film(env.films, "tv23-ghost", V(fix_c1, with_covers(dict(COVERS_OK, S2=["n-see", "n-ghost"]))))
+    put_structure(film, STRUCT_OK)
+    env.static(film)
+    pos("TV-23 covers an id the structure does not define -> blocking",
+        any("n-ghost" in r["measured"] for r in tv_rows(film, "TV-23", "blocking")))
+    film = make_film(env.films, "tv23-uncovered", V(fix_c1, with_covers(dict(COVERS_OK, S2=[], C1=[]))))
+    put_structure(film, STRUCT_OK)
+    env.static(film)
+    pos("TV-23 required node covered by no clip -> blocking",
+        any("covered by no unit" in r["measured"] for r in tv_rows(film, "TV-23", "blocking")))
+    pos("TV-23 clip without covers -> look (warn), not blocking",
+        any("covers no node" in r["measured"] for r in tv_rows(film, "TV-23", "look")))
+    film = make_film(env.films, "tv23-badjson", V(fix_c1, with_covers(COVERS_OK)))
+    put_structure(film, "{ not json")
+    code, _, _ = env.static(film)
+    pos("TV-23 unreadable structure.json -> blocking", bool(tv_rows(film, "TV-23", "blocking")) and code == CM.EXIT_BLOCKING)
+    # warn -> look: a position in a node label (CB-2 in the shared library)
+    warn = json.loads(json.dumps(STRUCT_OK))
+    warn["nodes"][0]["label"] = "the logo in the bottom right"
+    film = make_film(env.films, "tv23-warn", V(fix_c1, with_covers(COVERS_OK)))
+    put_structure(film, warn)
+    code, _, _ = env.static(film)
+    rs = tv_rows(film, "TV-23")
+    pos("TV-23 direction word in a node label -> look, exit 0",
+        [r["bucket"] for r in rs] == ["look"] and code == 0, str([(r["id"], r["bucket"], r["measured"]) for r in rs]))
+    # an overlay is a unit only when it declares covers: a bare caption bar adds no warn, one with covers counts
+    ov = {"id": "O1", "role": "overlay", "at": 2.0, "dur": 1.5, "z": 1, "freedom": "guided",
+          "device": {"family": "text-treatment"}, "motion_intent": ["caption bar fades in"]}
+    film = make_film(env.films, "tv23-overlay", V(fix_c1, with_covers(COVERS_OK), add_clip(dict(ov), track="overlay")))
+    put_structure(film, STRUCT_OK)
+    env.static(film)
+    neg("TV-23 overlay without covers -> no warn row", not tv_rows(film, "TV-23"), str([r["id"] for r in tv_rows(film, "TV-23")]))
+    only_ov = dict(COVERS_OK, S2=[])
+    film = make_film(env.films, "tv23-overlay-covers", V(fix_c1, with_covers(only_ov), add_clip(dict(ov, covers=["n-see"]), track="overlay")))
+    put_structure(film, STRUCT_OK)
+    env.static(film)
+    neg("TV-23 required node carried by an overlay counts as covered (S2 itself covers nothing: one look row only)",
+        not tv_rows(film, "TV-23", "blocking") and len(tv_rows(film, "TV-23", "look")) == 1,
+        str([(r["id"], r["bucket"]) for r in tv_rows(film, "TV-23")]))
+    # library missing -> one undetermined row, no crash
+    real = getattr(VS, "WS_DIR", None)
+    try:
+        VS.WS_DIR = env.root / "no-such-work-structure"
+        film = make_film(env.films, "tv23-nolib", V(fix_c1, with_covers(COVERS_OK)))
+        put_structure(film, STRUCT_OK)
+        code, lines, _ = env.static(film)
+    finally:
+        VS.WS_DIR = real
+    pos("TV-23/24 library missing -> undetermined rows, no crash",
+        {r["check"] for r in rows_of(film) if r["bucket"] == "undetermined"} >= {"TV-23", "TV-24"} and code in (0, 3), lines[0])
+    neg("TV-23/24 library missing -> nothing blocking", not [r for r in rows_of(film) if r["check"] in ("TV-23", "TV-24") and r["bucket"] == "blocking"])
+
+
+@control
+def tv24_direction(env: Env):
+    """Item 3: CB-2 direction words in the director-owned fields only; look bucket, never blocking."""
+    if load_ws() is None:
+        SKIPPED.append(("tv24_direction", "work-structure library not found"))
+        return
+    film = make_film(env.films, "tv24-neg", V(fix_c1))
+    code, lines, _ = env.static(film)
+    neg("TV-24 base film -> no row", not tv_rows(film, "TV-24"), str([r["id"] for r in tv_rows(film, "TV-24")]))
+    for label, mut, where in (
+            ("headline 右下", set_clip("S2", headline="產品名放在右下角"), "S2.headline"),
+            ("data 48px", set_clip("S2", data="48px 的數字"), "S2.data"),
+            ("motion_intent item", set_clip("S2", motion_intent=["游標點下時間軸", "標題從右側滑入"]), "S2.motion_intent[1]"),
+            ("keys[].what", set_clip("S2", keys=[{"id": "KS2", "at": 0.5, "role": "key", "what": "top left corner lit"}]), "S2.keys[0].what")):
+        film = make_film(env.films, "tv24-pos", V(fix_c1, mut))
+        code, lines, _ = env.static(film)
+        rs = tv_rows(film, "TV-24")
+        pos(f"TV-24 {label} -> one look row, exit 0", [(r["where"], r["bucket"]) for r in rs] == [(where, "look")] and code == 0,
+            str([(r["where"], r["bucket"], r["measured"]) for r in rs]))
+    # the maker-owned fields are not scanned (storyboard split)
+    film = make_film(env.films, "tv24-maker", V(fix_c1, set_clip(
+        "S2", visual="the sidebar at the right, 48px", layout="top left, 24px", what="slides in from the left",
+        camera={"move": "pan right"}, transition_in={"component": "transition.dim-through-ground@1", "dur": 0.3})))
+    code, lines, _ = env.static(film)
+    neg("TV-24 direction words in visual/layout/what/camera -> no row", not tv_rows(film, "TV-24"),
+        str([(r["where"], r["measured"]) for r in tv_rows(film, "TV-24")]))
 
 
 @control
@@ -1420,6 +1716,55 @@ def tv18(env: Env):
     neg("TV-18 complete narration-free fixture -> APPROVED", code == 0 and st["draft"] is None
         and [v["state"] for v in st["versions"]] == ["APPROVED"], lines[0])
     env.approved_ok = film
+
+
+def page_build(t: dict) -> None:
+    """User ruling 2026-11-29: a page-built film is approved before any build, with no clip programs."""
+    t["meta"]["build"] = "page"
+
+
+def appr_with(*muts) -> dict:
+    t = appr_timeline()
+    for m in muts:
+        m(t)
+    return t
+
+
+@control
+def tv18_page_build_and_brief(env: Env):
+    film = make_valid(env, "18-page", appr_with(page_build), clips={})
+    code, lines, out = approve(env, film)
+    st = json.loads((film / "state.json").read_text(encoding="utf-8"))
+    appr = json.loads((film / "versions" / "1" / "approval.json").read_text(encoding="utf-8")) if code == 0 else {}
+    neg("TV-18 meta.build page without clip programs -> APPROVED (brief copied, recorded current)", code == 0
+        and [v["state"] for v in st["versions"]] == ["APPROVED"] and appr.get("build") == "page"
+        and (appr.get("brief") or {}).get("current") is True and (film / "versions" / "1" / "brief.md").is_file()
+        and not (film / "versions" / "1" / "clips").exists(), lines[0])
+    film = make_film(env.films, "18-page-badval", appr_with(lambda t: t["meta"].__setitem__("build", "pages")))
+    env.static(film)
+    pos("TV-1 meta.build outside clips|page", any("meta.build" in (x.get("where") or x["id"]) for x in rows_of(film, "static")),
+        str(sorted(ids(rows_of(film, "static")))))
+    film = make_valid(env, "18-nobrief", appr_with(page_build), clips={})
+    code, lines, out = approve(env, film, brief=False)
+    pos("TV-18 --by user without build/brief.md", out.kind == "missing_required"
+        and "director brief: no build/brief.md" in out.message, lines[0])
+    film = make_valid(env, "18-stalebrief", appr_with(page_build), clips={})
+    env.view(film)
+    t = read_timeline(film)
+    t["tracks"]["picture"][1]["motion_intent"] = ["第二版：游標改成拖曳"]
+    write_timeline(film, t)
+    env.through(film)
+    code, lines, out = approve(env, film, brief=False)
+    pos("TV-18 --by user with a brief of another draft", out.kind == "missing_required"
+        and "describes another draft" in out.message, lines[0])
+    env.view(film)
+    brief = (film / "build" / "brief.md").read_text(encoding="utf-8")
+    neg("director brief lists every clip with its motion intent", all(c["id"] in brief for c in t["tracks"]["picture"])
+        and "第二版：游標改成拖曳" in brief and "動作在說什麼" in brief, brief[:200])
+    film = make_film(env.films, "18-page-lyrics", V(fix_c1, lyrics_on, page_build), extra_files=lyrics_bytes([0.5]))
+    env.through(film, upto="view")
+    brief = (film / "build" / "brief.md").read_text(encoding="utf-8") if (film / "build" / "brief.md").is_file() else ""
+    pos("director brief carries the lyric line of the clip it falls in", "y1" in brief or "y01" in brief, brief[-400:])
 
 
 def line1_lib(env: Env) -> Path:
@@ -1483,7 +1828,7 @@ def tg16_interrupted_approve(env: Env):
     t = read_timeline(film)
     t["tracks"]["picture"][1]["what"] = "第二版：游標點下匯出"
     write_timeline(film, t)
-    env.through(film)
+    env.through(film, upto="view")
     common = env.common()
     code, _ = tl_sub("approve", film, "--by", "user", "--note", "同意第二版", *common,
                      env_extra={"TL_SELFTEST_FAULT": "approve.after_tmp=exit"})
@@ -1811,6 +2156,20 @@ def inv8_words(env: Env):
 
 
 # ---------------------------------------------------------------- main
+def provider_contracts() -> None:
+    """Supply proposal G2 (~/.claude/tools/cross-contracts): what other repos use from this lab (nhash.py among them)
+    still exists under the same names, checked on THIS checkout (--root), so a branch rename fails before the merge."""
+    cc = Path.home() / ".claude" / "tools" / "cross-contracts" / "contracts.py"
+    if not cc.is_file():
+        SKIPPED.append(("cross-contracts", f"not at {cc.as_posix()}"))
+        return
+    r = subprocess.run([sys.executable, "-X", "utf8", str(cc), "check", "--provider", "motion-video-lab",
+                        "--root", str(LIB.parents[1])], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace")
+    neg("cross-contracts", r.returncode == 0,
+        (r.stdout.strip().splitlines()[-1:] or [r.stderr[-200:]])[0] if r.returncode == 0 else r.stdout.strip())
+
+
 def main(argv=None) -> int:
     global VERBOSE
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])

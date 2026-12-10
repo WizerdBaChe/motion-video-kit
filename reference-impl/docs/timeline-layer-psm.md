@@ -173,7 +173,7 @@ Top level: `meta` (required), `decisions` (optional, default `{}`), `assets` (op
 | Field | Type | Notes |
 |---|---|---|
 | `id` | `^[a-z0-9][a-z0-9._-]{0,39}$`, unique | |
-| `kind` | `capture` \| `logo` \| `font` \| `music` \| `image` \| `data` | |
+| `kind` | `capture` \| `logo` \| `font` \| `music` \| `image` \| `data` \| `footage` | `footage` = a registered video (tools/edit work card F1; `path` is the registered file under `assets/`) |
 | `path` | relative to `<film>/`, must start with `assets/`, forward slashes, no `..`, no two paths equal case-insensitively (TG-17) | file must exist (TV-1) |
 | `sha256` | optional, 64 hex | when present must equal the file's normalized hash (TV-1); fingerprints always recompute |
 | `license` | string, optional | recorded only (shown on the page) |

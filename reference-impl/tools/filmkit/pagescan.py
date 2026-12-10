@@ -1,4 +1,4 @@
-"""pagescan: per-frame page scan for build errors (convergence design §2; rows QF-1..QF-8).
+"""pagescan: per-frame page scan for build errors (convergence design §2; rows QF-1..QF-10).
 
 usage: python -X utf8 pagescan.py <page.html> --duration S --size WxH [--fps N] [--plan film_plan.json]
                                   [--t0 S] [--t1 S] [--stride K] [--font-stride K] [--out-prefix P] [--json]
@@ -24,17 +24,39 @@ LIMITS = [
     "QF-1c 只看頁面數字（縮放速率每秒 0.2%–15% 持續至少 1 秒）；QF-1 只在這些段落裡量像素，門檻 0.25 px 由一個頁面（r33 B2 慢推對關掉慢推）定出，屬暫定。",
     "QF-2 需要逐格讀（stride 1）；宣告在 film_plan.json `cuts` 的硬切不列。",
     "QF-3 每隔 font-stride 格讀一次；只看渲染最多字的那個字型。",
-    "QF-6 量元素的縮放與透明度來回；宣告在 `pulses` 的內容型脈動（T12）不列。整頁濾鏡或 canvas 畫出的脈動量不到。",
+    "QF-6 量元素的縮放與透明度來回；宣告在 `pulses` 的內容型脈動（T12）不列。整頁濾鏡或 canvas 畫出的脈動量不到。"
+    "float-y／float-x 是慢速上下（左右）飄：10 秒內折返一次、每段 0.5 秒以上且 2 px 以上、大部分時間在動；門檻暫定，只有一個真實正對照。",
     "QF-7／QF-8 只在給了 --timeline 導演表資料夾時出現。QF-7 比對狀態表裡字串與數字的事實是否出現在該鏡頭時段的頁面文字（不分大小寫與空白，子字串比對：事實 5 也會在「15」裡找到），不看是非值，也不看圖片裡的字。",
     "QF-8 只認帶 data-asset 的元素；可見＝透明度 0.5 以上且有一部分在畫面內；秒數以讀到的格數乘 stride 計。",
+    "QF-9 量的是文字節點本身的行框（不是元素外框）：透明度 0.15 以上、幾乎靜止（中心每格移動 3 px 以內）且露出不到 98% 持續 0.4 秒以上算出框；被 overflow／clip-path 祖先裁到、裁切比例穩定持續 0.4 秒以上算被裁；透明度 0.5 以上的兩段不同文字互相重疊（行框上下各內縮 15% 後，交集佔較小框 15% 以上）持續 0.4 秒以上算重疊。可見部分中心被不透明的非文字方塊蓋住的字不列。進出場、滑入、擦除顯示會動或在變，不列；父元素的字包著子元素的字、文字相同的裝飾雙層不列。量不到：canvas／WebGL 的字、圖片裡的字、文字壓在花紋上看不清（對比）、ellipsis 截斷、只蓋住半個字的方塊。門檻都是暫定。",
+    "QF-10 只追同一個文字節點（或同一條文字軌）：數字顯示為 0 持續 0.3 秒以上、之後同一處變成非 0 的數字才列；回到 0 超過一次的是閃爍（二進位數字雨），不列；每格重建節點又換字的計數器追不到。",
 ]
+
+
+def qf_params_from(rules: str | None, cand: str | None) -> tuple[dict, list[str]]:
+    """QF-9/QF-10 thresholds: code defaults < rules file params.pagescan < candidate file. Returns the overrides
+    and where they came from (recorded in the result, so a number always names the thresholds behind it)."""
+    params: dict = {}
+    source = ["code defaults"]
+    rp = Path(rules) if rules else Path(__file__).resolve().parent.parent / "filmkit_rules.json"
+    if rules or rp.is_file():
+        got = (json.loads(rp.read_text(encoding="utf-8")).get("params") or {}).get("pagescan") or {}
+        params.update({k: v for k, v in got.items() if not k.startswith("_")})
+        source.append(f"{rp.resolve().as_posix()} params.pagescan")
+    if cand:
+        got = json.loads(Path(cand).read_text(encoding="utf-8"))
+        params.update({k: v for k, v in got.items() if not k.startswith("_")})
+        source.append(f"{Path(cand).resolve().as_posix()} (candidate)")
+    ps.use_params(params)          # refuse unknown keys before any page is read
+    return params, source
 
 
 def md_report(page: Path, res: dict) -> str:
     rows = res["rows"]
     out = [f"# pagescan：{page.name}", "", f"- 讀了 {res['frames_read']} 格；canvas 佔畫面中位數 {res['canvas_share_median']:.0%}", ""]
     names = {"QF-1": "文字逐格抖動", "QF-1c": "文字上的慢速縮放（成因）", "QF-2": "文字一格內出現",
-             "QF-3": "字型被替換", "QF-6": "反覆脈動", "QF-7": "狀態表文字", "QF-8": "指定素材"}
+             "QF-3": "字型被替換", "QF-6": "反覆脈動", "QF-7": "狀態表文字", "QF-8": "指定素材",
+             "QF-9": "文字出框、被裁、互疊", "QF-10": "計數器停在 0"}
     for key, row in rows.items():
         head = f"## {key} {names.get(key, row['name'])}"
         if "undetermined" in row:
@@ -50,7 +72,7 @@ def md_report(page: Path, res: dict) -> str:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "pagescan").splitlines()[0])
     ap.add_argument("page")
     ap.add_argument("--duration", type=float, required=True)
     ap.add_argument("--size", required=True)
@@ -64,7 +86,16 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--from-raw", help="re-analyse a <prefix>.pagescan.raw.json instead of reading the page")
     ap.add_argument("--timeline", help="film folder: film.timeline.json (+ build/timeline.resolved.json) for QF-7/QF-8")
+    ap.add_argument("--rules", help="rules file whose params.pagescan sets QF-9/QF-10 thresholds "
+                                    "(default: ../filmkit_rules.json beside the kit when present, else code defaults)")
+    ap.add_argument("--params", help="JSON file of QF-9/QF-10 threshold overrides on top of --rules "
+                                     "(a candidate under evaluation; tools/pagescan_feedback.py eval)")
     a = ap.parse_args(argv)
+    try:
+        params, params_source = qf_params_from(a.rules, a.params)
+    except (OSError, ValueError) as e:
+        print(f"pagescan: params refused: {e}", file=sys.stderr)
+        return 1
     tl = None
     if a.timeline:
         fd = Path(a.timeline)
@@ -95,8 +126,12 @@ def main(argv=None) -> int:
             print(f"pagescan: page not read: {type(e).__name__}: {e}", file=sys.stderr)
             return 1
         Path(f"{prefix}.pagescan.raw.json").write_text(json.dumps({"frames": frames, "fonts": fonts}), encoding="utf-8")
-    res = ps.analyse(frames, fonts, a.fps, plan, tl)
-    res.update({"page": page.as_posix(), "size": f"{w}x{h}", "fps": a.fps, "stride": a.stride,
+    try:
+        res = ps.analyse(frames, fonts, a.fps, plan, tl, params)
+    except ValueError as e:
+        print(f"pagescan: params refused: {e}", file=sys.stderr)
+        return 1
+    res.update({"qf_params_source": params_source,"page": page.as_posix(), "size": f"{w}x{h}", "fps": a.fps, "stride": a.stride,
                 "window": [a.t0, a.t1 if a.t1 is not None else a.duration],
                 "plan": None if not a.plan else Path(a.plan).resolve().as_posix(),
                 "timeline": None if not a.timeline else Path(a.timeline).resolve().as_posix(), "limits": LIMITS})

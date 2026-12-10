@@ -70,6 +70,8 @@ All additive and optional in schema v1 (no `schema_version` bump; absent fields 
 | TV-22 | static | an asset with `required` is referenced by at least one clip (`device.params`, `visual`, `what` ids) | blocking |
 | QF-7 `state_text` (pagescan) | timed | for each clip with `shows_state`, the declared fact values that are strings or numbers appear in the DOM text of that clip's window | look |
 | QF-8 `required_asset` (pagescan) | timed | each element carrying `data-asset="<id>"` for a required asset: visible seconds, smallest visible fraction of its own box inside the viewport (crop), aspect drift vs natural size | look when below `min_visible_s`, cropped with `no_crop`, or aspect drift > 1 % |
+| QF-9 `text_readability` (pagescan, added 2026-11-29) | page | text line boxes resting partly outside the frame, resting partly clipped by an overflow/clip-path ancestor, or overlapping another text, each >= 0.4 s (`tools/filmkit/README.md` 〈Page scan〉) | look |
+| QF-10 `counter_hold_zero` (pagescan, added 2026-11-29) | page | a number held at zero >= 0.3 s on a text track that later counts to a non-zero number | look |
 
 `compile` (TL-1) is still not built: for M4 the page author copies `cuts`, `pulses` into `film_plan.json` and marks required assets with `data-asset`; `tl.py` stays the validator. QF-7 and QF-8 read the director table itself (`pagescan.py --timeline <film>`: `film.timeline.json` plus `build/timeline.resolved.json` for the clip windows), so states and required assets are never copied into the plan.
 

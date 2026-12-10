@@ -47,6 +47,18 @@ def current_mount() -> tuple[dict | None, str | None]:
     return res, None
 
 
+REVIEW_GATES = ("G0", "G1")      # the gates that precede a delivery render (agent review loop, tools/review)
+
+
+def review_gates(item: Path | None) -> dict | None:
+    """The film folder's review state for FK-R-20: None when there is no item or no review/ folder (the review loop is
+    not in play for this film); else {"missing": [gates among G0, G1 with no G<g>-<n>.findings.json]}."""
+    if item is None or not (item / "review").is_dir():
+        return None
+    rv = item / "review"
+    return {"missing": [g for g in REVIEW_GATES if not any(rv.glob(f"{g}-*.findings.json"))]}
+
+
 def facts(page_dir: Path, plan: dict | None) -> dict:
     page_dir = Path(page_dir).resolve()
     item = find_item(page_dir)
@@ -68,6 +80,7 @@ def facts(page_dir: Path, plan: dict | None) -> dict:
     rows = [r for r in (state or {}).get("made_by") or [] if isinstance(r, dict)]
     gen = next((r for r in reversed(rows) if r.get("stage") in GEN_STAGES), None)
     return {"item": item.as_posix() if item else None, "state_error": (state or {}).get("_error"),
+            "review_gates": review_gates(item),
             "axes": axes.as_posix() if axes else None, "axes_sha": _sha(axes) if axes else None,
             "current_mount_sha": (cur or {}).get("mount_sha"), "current_canon_sha": (cur or {}).get("canon_sha"),
             "current_error": cur_err, "optout": optout, "generator": (state or {}).get("generator"),

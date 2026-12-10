@@ -13,13 +13,15 @@ Evidence: lab cards T01, T04, T08 (rhythm), T10 + T04 (transitions), T09 (camera
 
 Beat alignment for motion and cuts (T01):
 - Measure the music's real BPM (`tools/beatgrid.py`); a declared BPM can be wrong (C06).
-- Put the PEAK velocity of a motion on the beat; start it ~30-40 ms early (~2 frames at
-  60 fps). Verified (r2, 3 runs each): peak -14..+4 ms with the rule vs +37..+60 ms without;
+- Put the PEAK velocity of a motion that is to lock on the beat; start it ~30-40 ms early (~2 frames
+  at 60 fps). This says HOW a locked motion lands, never that every motion locks: which ones lock is
+  the strong-beats bullet below (r38: beat times without that scope made every object bob). Verified (r2, 3 runs each): peak -14..+4 ms with the rule vs +37..+60 ms without;
   it moves the mean onto the beat, it does not make every hit tighter.
 - Hard cuts exactly on the beat (C06 spread ±12 ms); section lengths in powers of two beats
   (2-2-4-2-2-8-4-4-4).
 - Lock only strong beats (bar or phrase starts); the cap N on hard locks is UNSET (the
-  round that would set it was closed unrun, user 2026-09-30). Readability beats a lock.
+  round that would set it was closed unrun, user 2026-09-30). A tool's default count (the edit
+  route's `beatcut` every 2 beats) is an unmeasured starting value, cited as such. Readability beats a lock.
 - Annotate every locked event in the generated HTML: `// beat-locked: <t>s`, and a header
   `// beat-grid: <BPM> BPM, <beats_per_bar>/4, offset <s> s`, so measurement can compare
   claimed and measured locks.
@@ -89,6 +91,10 @@ screen; opening lead-in; ambience (slow drift, no information). Parameters diffe
 - Build: one `.stage` wrapping everything, `transform: translate() scale() rotate()`,
   `transform-origin` on the target; `ln s(t) = ln(S) * ease(u)` per frame from `t`, never a
   CSS transition. three.js: `zoom`/`fov` = uniform scale (no parallax); a dolly gives
-  parallax. Raster text blurs when pushed: draw at the largest scale or keep vectors.
+  parallax. A dolly zoom (dolly in while the focal length shrinks so the subject keeps
+  its size) reads in camflow as a clean pull-out (synthetic probe x0.563, explained 0.987,
+  lab `experiments/probe-dolly-zoom-2026-11-29`): confirm it with a separate subject-size
+  check, never from camflow alone. Raster text blurs when pushed: draw at the largest
+  scale or keep vectors.
 - Verify with `tools/camflow.py`: the move appears in `moves`, `scale_x` in range,
   `explained` >= 0.5; look at frames for any run flagged `at_boundary`.

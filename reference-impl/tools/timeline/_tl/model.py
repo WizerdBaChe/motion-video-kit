@@ -15,6 +15,7 @@ SIZE_RE = re.compile(r"^[0-9]+x[0-9]+$")
 ASSET_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
 CLIP_ID_RE = re.compile(r"^[A-Z][A-Za-z0-9-]{0,15}$")
 KEY_ID_RE = re.compile(r"^K[A-Za-z0-9-]{1,15}$")
+COVERS_ID_RE = re.compile(r"^n-[a-z0-9][a-z0-9-]{0,39}$")  # = work-structure/1 NODE_ID_RE (selftest pins the pair)
 KEY_ROLES = ("key", "breakdown")
 LINE_ID_RE = re.compile(r"^L[0-9]{1,3}$")
 REF_RE = re.compile(r"^[a-z0-9-]+\.[a-z0-9-]+@[0-9]+$")
@@ -25,15 +26,17 @@ DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 SLUG_RE = re.compile(r"^[a-z0-9-]{1,40}$")
 
 TOP_KEYS = {"meta", "decisions", "assets", "tracks", "product_state"}
-META_KEYS = {"schema_version", "film_id", "format", "lead", "tail", "line_gap", "section_gap"}
+META_KEYS = {"schema_version", "film_id", "format", "lead", "tail", "line_gap", "section_gap", "build"}
+BUILDS = ("clips", "page")
 FORMAT_KEYS = {"size", "fps", "duration_policy", "duration_s"}
 DECISION_KEYS = ("film_type", "audience", "energy", "rhythm_source", "remember_one", "ground", "voice",
                  "presentation", "purpose", "shown_where", "viewer_action")
 REQUIRED_DECISIONS = ("film_type", "audience", "energy", "rhythm_source")
 ENERGY = ("calm", "lively", "hype")
-RHYTHM = ("narration", "content")
-ASSET_KINDS = ("capture", "logo", "font", "music", "image", "data")
-ASSET_KEYS = {"id", "kind", "path", "sha256", "license", "claims_ref", "portrays", "required"}
+RHYTHM = ("narration", "content", "lyrics")   # lyrics: formal-flow fix M3 (2026-11-29), music PV line starts
+ASSET_KINDS = ("capture", "logo", "font", "music", "image", "data", "footage")
+ASSET_KEYS = {"id", "kind", "path", "sha256", "license", "claims_ref", "portrays", "required", "gen_route"}
+GEN_ROUTES = ("cutout-green", "native-ground")
 STATE_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,23}$")
 TRACK_KEYS = {"picture", "overlay", "narration", "music", "sfx", "captions"}
 ROLES = ("opening", "feature", "chapter-card", "end-card", "interlude")
@@ -46,7 +49,7 @@ INTENT_KINDS = ("cut_on_line", "cut_on_bar", "end_hold", "ground_locked", "claim
 TEXT_FIELDS = ("headline", "visual", "data", "layout", "what")
 CLIP_KEYS = {"id", "role", "at", "dur", "motion_intent", "freedom", "device", "transition_in", *TEXT_FIELDS,
              "claims", "camera", "ref_seg", "ref_what", "evidence", "override", "declares", "ground_exception",
-             "speed", "intents", "keys", "shows_state"}
+             "speed", "intents", "keys", "shows_state", "covers"}
 OVERLAY_KEYS = (CLIP_KEYS - {"transition_in", "speed"}) | {"z"}
 LINE_KEYS = {"id", "text", "say", "asr", "section", "gap_after", "claim"}
 SFX_KEYS = {"at", "sound", "gain_db", "why", "target"}
@@ -119,6 +122,57 @@ def _claim(v: _V, where: str, c, asset_ids: set):
         v.add(where, "tv1.anchor_target", f"claim names unknown asset {m.group(1)!r}", "an asset id of assets[]")
 
 
+def _music(v: _V, music, obj: dict) -> None:
+    """tracks.music (formal-flow fix M3, 2026-11-29): null, or {asset, lyrics} for a lyric-driven film
+    (rhythm_source lyrics): `asset` names a kind-music asset (the song the page plays), `lyrics` a kind-data
+    asset holding measured absolute line starts (LYRICS_FILE shape, read at resolve). Bar and beat anchors
+    are still TL-4; the two keys must come together with rhythm_source lyrics."""
+    rhythm = decision(obj, "rhythm_source")
+    if music is None:
+        if rhythm == "lyrics":
+            v.add("tracks.music", "tv1.lyrics", "rhythm_source lyrics with no music track",
+                  "{asset: <music id>, lyrics: <data id>}", fmt={"detail": "music null"})
+        return
+    kinds = {a.get("id"): a.get("kind") for a in obj.get("assets") or [] if isinstance(a, dict)}
+    if not isinstance(music, dict) or set(music) != {"asset", "lyrics"}:
+        v.schema("tracks.music", repr(music), "null or {asset: <music asset id>, lyrics: <data asset id>}")
+        return
+    for key, kind in (("asset", "music"), ("lyrics", "data")):
+        if kinds.get(music[key]) != kind:
+            v.add(f"tracks.music.{key}", "tv1.anchor_target", f"{music[key]!r} is not a {kind} asset",
+                  f"an asset id of kind {kind}", fmt={"detail": str(music[key])})
+    if rhythm != "lyrics":
+        v.add("tracks.music", "tv1.lyrics", f"music track with rhythm_source {rhythm!r}",
+              "rhythm_source lyrics (music-bar is TL-4)", fmt={"detail": str(rhythm)})
+
+
+def lyric_lines(film, obj: dict) -> tuple[list[dict] | None, str | None]:
+    """Measured lyric line starts for a lyric-driven film: (lines, None) or (None, why). File shape
+    {"lines": [{"id": str, "t0": film seconds, "t1"?: s, "text"?: str}]}, t0 strictly increasing."""
+    import json as _json
+    from pathlib import Path as _P
+    music = tracks(obj).get("music")
+    if not isinstance(music, dict):
+        return None, None
+    path = next((a.get("path") for a in obj.get("assets") or [] if isinstance(a, dict) and a.get("id") == music.get("lyrics")), None)
+    if not path or not (_P(film) / path).is_file():
+        return None, f"lyrics file {path!r} not found"
+    try:
+        data = _json.loads((_P(film) / path).read_text(encoding="utf-8"))
+        lines = [{"id": str(x["id"]), "t0": float(x["t0"]), "t1": float(x["t1"]) if x.get("t1") is not None else None,
+                  "text": str(x.get("text", ""))} for x in data["lines"]]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return None, f"lyrics file {path!r} unreadable: {e}"
+    import math as _m
+    bad = [ln["id"] for ln in lines if not _m.isfinite(ln["t0"]) or ln["t0"] < 0
+           or (ln["t1"] is not None and not (_m.isfinite(ln["t1"]) and ln["t1"] >= ln["t0"]))]
+    if bad:   # NaN compares false both ways and would silently pass SEM-4L (review 2026-11-29 F7)
+        return None, f"lyrics file {path!r}: t0/t1 not finite, negative, or t1 < t0 on {', '.join(bad[:5])}"
+    if not lines or any(b["t0"] <= a["t0"] for a, b in zip(lines, lines[1:])):
+        return None, f"lyrics file {path!r}: no lines, or t0 not strictly increasing"
+    return lines, None
+
+
 # ---------------------------------------------------------------- top-level validator
 def validate_timeline(obj, *, rules: Rules | None, film_id: str | None = None, info: dict | None = None) -> list[dict]:
     """TV-1 rows for a parsed timeline. `film_id` = folder name when known. `info` receives
@@ -164,9 +218,7 @@ def validate_timeline(obj, *, rules: Rules | None, film_id: str | None = None, i
     overlay = overlay if isinstance(overlay, list) else []
     narration = narration if isinstance(narration, list) else []
     sfx = sfx if isinstance(sfx, list) else []
-    if tracks.get("music") is not None:
-        v.add("tracks.music", "tv1.tl4", "music track is not null", "null until TL-4",
-              fmt={"detail": "spec_invalid: music track arrives in TL-4"})
+    _music(v, tracks.get("music"), obj)
     cap = tracks.get("captions")
     if cap is not None:
         if not isinstance(cap, dict) or set(cap) != {"from", "style"} or cap.get("from") != "narration" \
@@ -229,6 +281,8 @@ def _meta(v: _V, meta: dict, film_id: str | None):
     for k in ("lead", "tail", "line_gap", "section_gap"):
         if k in meta and not (is_num(meta[k]) and meta[k] >= 0):
             v.schema(f"meta.{k}", repr(meta[k]), "a number >= 0")
+    if "build" in meta and meta["build"] not in BUILDS:
+        v.schema("meta.build", repr(meta["build"]), " | ".join(BUILDS))
     return policy, fps
 
 
@@ -284,6 +338,13 @@ def _assets(v: _V, assets) -> set:
             ok = isinstance(r, dict) and set(r) <= {"min_visible_s", "no_crop"}                 and ("min_visible_s" not in r or (is_num(r["min_visible_s"]) and r["min_visible_s"] > 0))                 and ("no_crop" not in r or isinstance(r["no_crop"], bool))
             if not ok:
                 v.schema(where, f"required {r!r}", "{min_visible_s?: number > 0, no_crop?: bool}")
+        if "gen_route" in a:
+            gr = a["gen_route"]
+            ok = isinstance(gr, dict) and set(gr) <= {"route", "ground", "why"} and gr.get("route") in GEN_ROUTES \
+                and nonempty_str(gr.get("why")) \
+                and ("ground" not in gr or (isinstance(gr["ground"], str) and re.fullmatch(r"#[0-9a-fA-F]{6}", gr["ground"])))
+            if not ok:
+                v.schema(where, f"gen_route {gr!r}", "{route: cutout-green|native-ground, why: str, ground?: #rrggbb}")
     return ids
 
 
@@ -528,6 +589,9 @@ def _clip(v: _V, c, kind: str, i: int, clip_ids: dict, asset_ids: set, stock, in
     if "shows_state" in c and not (isinstance(c["shows_state"], list) and c["shows_state"]
                                    and all(isinstance(x, str) for x in c["shows_state"])):
         v.schema(where, f"shows_state {c['shows_state']!r}", "a non-empty array of state ids")
+    if "covers" in c and not (isinstance(c["covers"], list)
+                              and all(isinstance(x, str) and COVERS_ID_RE.match(x) for x in c["covers"])):
+        v.schema(where, f"covers {c['covers']!r}", "an array of structure node ids (n-<slug>)")
     if "intents" in c:
         it = c["intents"]
         if not (isinstance(it, list) and all(isinstance(x, dict) and set(x) <= {"kind", "expect", "tolerance", "moment"}
@@ -833,3 +897,9 @@ def require_obj(obj) -> dict:
     if not isinstance(obj, dict):
         raise SpecInvalid("film.timeline.json is not a JSON object")
     return obj
+
+
+def build_mode(obj: dict) -> str:
+    """meta.build: 'clips' (default) or 'page' (one time-driven page built after approve)."""
+    b = (obj.get("meta") or {}).get("build")
+    return b if b in BUILDS else "clips"

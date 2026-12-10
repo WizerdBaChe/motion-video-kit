@@ -29,6 +29,7 @@ NAMES = {
     "first_frame_blank": "第 0 格", "live_animations": "頁面動畫", "seek_determinism": "重複取樣一致性",
     "declared_exemptions": "作者宣告的例外", "exemption_conflict": "宣告檢查", "loudness": "響度",
     "provenance_mount": "共用設計層掛載", "provenance_stamp": "正式品戳記",
+    "review_gates": "審查關卡", "glyph_fallback": "字元回退",
 }
 DECL_TYPES = {"hold": "靜止停留", "black": "黑畫面", "silence": "無聲"}
 SECTION5_ITEM = "第 {t0}–{t1} 秒／{type}：理由「{why}」；免掉 {n} 列{ids}，共 {secs} 秒。"
@@ -55,6 +56,9 @@ TEMPLATES = {
     "page_load_errors.ok": "頁面載入：{measured}。依據：{basis}",
     "page_load_errors.failed": "頁面載入有失敗的資源或被擋下的請求：{measured}。依據：{basis}",
     "page_load_errors.substituted": "頁面指定的字族（font family）在本機不存在，畫面改用了系統字型：{measured}。依據：{basis}",
+    "glyph_fallback.ok": "字元回退：{measured}。依據：{basis}",
+    "glyph_fallback.failed": "有字元不是用頁面自己的字型畫的，而是被系統字型補上（粗細、字形會和其他字不一致）：{measured}。預期：{expected}。依據：{basis}",
+    "glyph_fallback.look": "有字元不是用頁面自己的字型畫的，而是被系統字型補上（粗細、字形會和其他字不一致）：{measured}。預期：{expected}。依據：{basis}",
     "render_provenance.ok": "出片來源：{measured}。依據：{basis}",
     "render_provenance.no_kit": "出片來源：{measured}（對照組本來就沒有工具，只回報事實）。依據：{basis}",
     "render_provenance.foreign": "這個檔案不是 filmkit 在這個資料夾寫出的：{measured}。預期：{expected}。依據：{basis}",
@@ -67,6 +71,7 @@ TEMPLATES = {
     "provenance_stamp.ok": "正式品戳記：{measured}。依據：{basis}",
     "provenance_stamp.not_item": "這支片不在 works 正式品資料夾裡：{measured}。預期：{expected}。依據：{basis}",
     "provenance_stamp.missing": "正式品戳記不完整：{measured}。預期：{expected}。依據：{basis}",
+    "review_gates.missing": "這支片有 review 資料夾，但前面的審查關卡沒有紀錄：{measured}。預期：{expected}。只提醒，出片照常。依據：{basis}",
     "black_interval.look": "有黑畫面：{measured}。預期：{expected}。依據：{basis}",
     "black_interval.declared": "黑畫面 {measured}，落在作者宣告的範圍內。依據：{basis}",
     "black_interval.ok": "黑畫面：{measured}。依據：{basis}",

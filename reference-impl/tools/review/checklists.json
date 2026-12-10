@@ -1,0 +1,50 @@
+{
+  "schema": "review-checklists/1",
+  "about": "Reading aids copied into a new findings skeleton by `review.py new`; never refuse a round. A list applies when its gate matches and the film's decisions.film_type.value is in film_types (\"*\" = every film). When the film has no film_type yet (markdown storyboard, or the decision missing) a restricted list is still copied with applies = \"unknown-film-type\" so the reviewer decides. Answers are ordinary findings (POLISH unless a fail item or defect backs them, INV-R4). Sources: emotion gap and continuity = <survey-batch>/提案單_導演表故事型片欄位_20261207.md option 1 (adopted by the main session 2026-12-07, 總整理.md §6b); feedback layers = 提案單_事件回饋疊層檢查表_20261207.md option A (same adoption).",
+  "story_film_types": ["music-video", "mad", "animation", "story", "short-film", "drama"],
+  "lists": [
+    {
+      "id": "G0-EMO",
+      "gate": ["G0"],
+      "film_types": "story",
+      "title": "情緒缺口 (emotion gap): for each clip, what does the viewer know and feel here, and which set-up shot is missing",
+      "items": [
+        {"id": "EMO-1", "q": "逐段寫一句：觀眾到這一段時已經知道什麼？（只寫知道的事，不寫畫面位置，CB-2）"},
+        {"id": "EMO-2", "q": "逐段寫一句：這一段要觀眾感覺什麼？和前一段比是升、降還是轉？"},
+        {"id": "EMO-3", "q": "有沒有哪一段的感覺沒有被前面鋪墊過（觀眾還在狀況外就被要求有感覺）？指出缺的那一個鋪墊鏡要放在哪一段之前、給觀眾看到什麼。"},
+        {"id": "EMO-4", "q": "同一個事件，是否已經用鋪墊鏡的長短而不是換鏡頭種類來控制快慢？（A1：同素材 1.2 s → 2.5 s 就改變了感覺）"}
+      ]
+    },
+    {
+      "id": "G0-CONT",
+      "gate": ["G0"],
+      "film_types": "story",
+      "title": "角色片換鏡連續性 (character continuity across cuts): check each adjacent clip pair that shows the same character or place",
+      "items": [
+        {"id": "CONT-1", "q": "在場名單：前一段在場的角色，下一段消失或多出來，有沒有交代？"},
+        {"id": "CONT-2", "q": "左右關係：兩個角色（或角色與目標物）的左右順序在換鏡後有沒有對調而沒有理由？"},
+        {"id": "CONT-3", "q": "視線目標：角色看的方向和下一鏡被看的東西接得上嗎？誰在看要先交代，再給他看到的（D3 機位）。"},
+        {"id": "CONT-4", "q": "光向與時段：同一場的主光方向、白天黑夜有沒有在換鏡後跳掉？"},
+        {"id": "CONT-5", "q": "服裝、髮型、手持物：同一場內有沒有出現、消失或換手？"},
+        {"id": "CONT-6", "q": "物體狀態：被打破、打開、點亮、移動過的東西，在後面的段落是否維持那個狀態？"}
+      ]
+    },
+    {
+      "id": "FX-LAYERS",
+      "gate": ["G2", "G3"],
+      "film_types": "*",
+      "title": "事件回饋疊層 (event feedback layers): for a moment that should land (a hit, a reveal, a number jumping, an emphasis), name the missing layer, not 'feels weak'",
+      "items": [
+        {"id": "FX-1", "q": "預備：事件發生前有沒有一個小反向或聚集動作？少了它，觀眾會說「突然就出來了」。（原則 DIS-2）"},
+        {"id": "FX-2", "q": "主體：事件的主角本身是否看得出是什麼、有份量？少了它會說「看不出發生了什麼」。"},
+        {"id": "FX-3", "q": "過程痕跡：移動中的東西有沒有拖尾或殘影交代路徑？少了它會說「中間只是一個點在飄」。"},
+        {"id": "FX-4", "q": "撞擊或抵達：到達那一刻有沒有閃光、形變或爆開？少了它會說「落地軟綿綿」。"},
+        {"id": "FX-5", "q": "對象反應：被影響的東西有沒有反應（閃白、退縮、震動），而且只有它反應（物件狀態各自獨立）？少了它會說「被打中的沒感覺」。"},
+        {"id": "FX-6", "q": "後果殘留：事件過後有沒有留下慢慢消退的痕跡？少了它會說「一眨眼又像沒發生過」。"},
+        {"id": "FX-7", "q": "聲音：出手與抵達各有聲音嗎？只能從腳本或時間軸查（sfxlock.py 已否決，成片量不到）。少了它會說「沒看畫面就不知道發生了」。"},
+        {"id": "FX-8", "q": "數值或文字回饋：需要讓人知道多大、多重時，有沒有數字或字卡，且大小跟著輕重變？少了它會說「不知道這有多重要」。"},
+        {"id": "FX-9", "q": "光：事件那一刻畫面最亮的地方是不是它？到處一樣亮，眼睛就無處可去。（原則 DIS-3、MG-8）"}
+      ]
+    }
+  ]
+}
