@@ -338,3 +338,4 @@ references/claude-config-google-ai-pro-benefits.md	origin-environment
 rules/prompt-for-its-reader.md	origin-environment
 tools/user-words/user_words.py	origin-environment
 experiments/E18-keyframe-inbetween/REPORT.md	origin-lab
+inputs/storyboard.json	runtime-output
