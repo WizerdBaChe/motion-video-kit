@@ -20,6 +20,7 @@ intent and key frames; everything after it is checked against it.
 | skill | `skills/motion-video/` | the user's request | the order of work; routes to references | the agent |
 | director-sheet layer | `tools/timeline/tl.py` | `films/<film_id>/film.timeline.json` | `build/validate.json`, `build/timeline.resolved.json`, `build/timeline.html`, approval state | skill step 4 |
 | renderer | `tools/filmkit/render.py` | a page exposing `window.__setTime(t)` | an MP4, `render.json`, check rows | skill step 7 |
+| revision lane | `tools/filmkit/render.py --revise` (`_fk/revise.py`) | the same page after an edit, the chunks of its last `--revise` render | the MP4 with only changed 2 s chunks redrawn; `render.json` `revise` (`changed`, `new`) | skill step 9, `review.py revise` |
 | file checker | `tools/filmkit/check.py` | an MP4 | five-line verdict, FK-R rows | render.py, or by hand |
 | transform | `tools/filmkit/transform.py` | an MP4 | a derived MP4 with a reconciled record | by hand |
 | review loop | `tools/review/review.py` | a film folder, gate G0-G3 | round records, verdict file | skill step 8 |
@@ -84,14 +85,16 @@ Components communicate through files in the film folder. A command that needs an
 
 | id | what | expected | mutant |
 |---|---|---|---|
-| K1 | `reference-impl/` bytes equal `verify/reference-impl.sha256` | 155 files, 0 differ | K1-neg: one appended byte in a temp copy -> 1 file differs |
+| K1 | `reference-impl/` bytes equal `verify/reference-impl.sha256` | 160 files, 0 differ | K1-neg: one appended byte in a temp copy -> 1 file differs |
 | K2 | `filmkit/selftest.py --smoke` (K2f: `--full`) | exit 0, 0 fail | built in (`[negative]` arms) |
 | K3 | `filmkit_rules_selftest.py` | exit 0, 0 fail | K3-neg: rules file without the `hype-ad` film type -> non-zero |
 | K4 | `tools/timeline/selftest.py` | exit 0, 0 fail | K4-neg: schema `schema_version` const changed to 2 -> non-zero |
 | K5 | `tools/review/selftest.py` | exit 0, 0 fail | K5-neg: refusal id `INV-R4` renamed everywhere in review.py -> non-zero |
-| K6 | `tools/edit/selftest.py` | exit 0, all controls hold (81/81). In a clean home it also prints 5 `[skip]` lines: ComfyUI (:79), transcript F2-P4/F2-N3 (:226/:242/:247), real media F2-R1 (:309/:320) and F1-R (:684); a skip is not a pass | built in |
+| K6 | `tools/edit/selftest.py` | exit 0, all controls hold (84/84). In a clean home it also prints 5 `[skip]` lines: ComfyUI (:79), transcript F2-P4/F2-N3 (:226/:242/:247), real media F2-R1 (:309/:320) and F1-R (:684); a skip is not a pass | built in |
 | K7 | 29 instrument `--selftest` | 29 exit 0 | K7-neg: phaselock `lock()` always answers not-locked -> non-zero |
 | K8 | worked example through `tl.py validate --static`, `resolve`, `validate --timed` | exit 0 x3, 0 blocking | K8-neg: `decisions.energy.value` set to `frantic` -> exit 2, 1 blocking |
+| K9 | `filmkit/selftest.py --only FK-REV-1,FK-REV-2,FK-REV-3` (the revision lane) | exit 0, 0 fail | K9-neg: the probe never sees a changed frame -> FK-REV-1 fails, non-zero |
+| K10 | `tools/storyboard_build.py --selftest` | exit 0, 0 fail | built in |
 
 Recorded run: `verify/controls_run.txt`. Fresh-clone runs (empty HOME, USERPROFILE and CLAUDE_CONFIG_DIR; once more with
 each optional dependency blocked): `verify/fresh_clone_run.txt`.
@@ -100,7 +103,7 @@ each optional dependency blocked): `verify/fresh_clone_run.txt`.
 
 - **Folders.** The origin kept the skill under `~/.claude/skills/motion-video/` and the tools, docs and films in a
   lab folder. Method text cites the lab with tokens (`<lab>`, `<works>/`, `<prompt-shelf>`, `<arms-root>`,
-  `<arms>/`, `<oneshot-lab>`, `<ltm-repo>`, `<survey-batch>/`, `<blender-shot-kit>`); decide where yours live and keep the tokens consistent.
+  `<arms>/`, `<oneshot-lab>`, `<ltm-repo>`, `<survey-batch>/`, `<blender-shot-kit>`, `<image-model-lab>`, `<post-format-project>`); decide where yours live and keep the tokens consistent.
 - **Dependencies.** `verify/requirements.txt` (numpy 2.5.2 or newer: 2.2.6 fails the screenlines selftest; matplotlib is required by the footage card), optional `LTM_REPO`, Windows OCR language packs via `tools/winocr.ps1` and a SAPI voice for the footage-card controls, Chromium via `playwright install chromium`, ffmpeg on PATH.
 - **Works-contract folder.** `works_contract.py` of the origin (formal-item mounting; FK-R-18/19) is not shipped.
   Without it, use profile `lab-round`, or write your own contract and keep the same two rows.
@@ -120,7 +123,7 @@ applied with an expected hit count; a count that does not match stops the build.
 
 | token | stands for | replaced occurrences |
 |---|---|---|
-| `<lab>` | the origin's lab folder | 13 |
+| `<lab>` | the origin's lab folder | 15 |
 | `<works>/` | the origin's works folder | 9 |
 | `<prompt-shelf>` | a prompt-library project folder | 3 |
 | `<arms-root>` | the folder of imitation experiment rounds | 1 |
@@ -128,13 +131,16 @@ applied with an expected hit count; a count that does not match stops the build.
 | `<oneshot-lab>` | the folder of an isolated one-shot arm runner (used by the review reception subcommand; optional) | 1 |
 | `<ltm-repo>` | a local checkout of the public local-transcript tool (optional, read from `LTM_REPO`) | 2 |
 | `<survey-batch>/` | a folder of survey proposals the review checklists cite as their source | 2 |
+| `<image-model-lab>` | the folder of a sibling image-model project | 2 |
+| `<post-format-project>` | the folder of a sibling post-format project | 1 |
+| `~/.claude` | the same folder spelled as an absolute path in a link | 2 |
 | `<blender-shot-kit>` | the folder of a sibling 3D shot project named in a route sentence | 1 |
 
 **Neutral wording (regex rules, counts pinned):** a book-project name (5 occurrences) -> "a book project"; the
 upper-case identifier derived from that name in one selftest (4 occurrences) -> `BOOK_V1`; two other private
-project names (3 and 4 occurrences) -> neutral descriptions.
+project names (3 and 4 occurrences) -> neutral descriptions; an outside writer's handle (4 occurrences) -> "an outside article".
 
-**Declared edits (single anchors, count 1 each; E1 to E19; E11 to E13 are 5 anchors and E16 is 3 anchors):**
+**Declared edits (single anchors, count 1 each; E1 to E20; E11 to E13 are 5 anchors and E16 is 3 anchors):**
 
 | id | file | what changed |
 |---|---|---|
@@ -155,7 +161,8 @@ project names (3 and 4 occurrences) -> neutral descriptions.
 | E16 | `skills/motion-video/references/build-and-export.md` | the private project name of an author-recorded explainer film (four places: a title, two folder names, one script folder) -> "author-recorded explainer"; the n=1 facts stay |
 | E17 | `skills/motion-video/SKILL.md` | the roster command of an origin tool the kit does not ship gets the note "(origin tool, not shipped)" |
 | E18 | `tools/review/checklists.json` | a private summary file name in a checklist's source note -> "the session summary" |
-| E19 | `tools/edit/README.md` | the control count in the selftest sentence is replaced by the v1.1.0 run's 81 |
+| E19 | `tools/edit/README.md` | the control count in the selftest sentence is replaced by the v1.2.0 run's 84 |
+| E20 | `tools/work-structure/reluse.py` | the folder searched by default, the origin machine's works root -> the current folder (`--root` names another) |
 | E6 | `tools/timeline/selftest.py` | the control that expects a 40-hex commit id in a stamp is conditioned on a git checkout, so it holds in a plain source archive |
 
 **Derived file:** `films/fanout-pool-explainer/assets/research.md` is generated from the `research:` claim texts of the

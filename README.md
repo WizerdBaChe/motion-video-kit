@@ -42,7 +42,7 @@
 
 ## 成品看得到什麼
 
-下面每一支都是用這套方法與工具做的完整影片截段，依用途分組。動圖是縮小版；完整 MP4 在 [v1.0.0 release 頁面](https://github.com/WizerdBaChe/motion-video-kit/releases/tag/v1.0.0)（五支 MP4 附在該版；範例頁面與導演表未改，v1.1.0 沒有重新附檔）。
+下面每一支都是用這套方法與工具做的完整影片截段，依用途分組。動圖是縮小版；完整 MP4 在 [v1.0.0 release 頁面](https://github.com/WizerdBaChe/motion-video-kit/releases/tag/v1.0.0)（五支 MP4 附在該版；範例頁面與導演表未改，之後的版本沒有重新附檔）。
 （影片內的畫面文字多為繁體中文；片中的產品與公司是虛構或作者自己的作品；沒有真人。宣傳片畫面內有虛構帳號與平台縮寫（IG / YT / TH）的示意徽章，沒有第三方標誌圖樣。）
 
 <table>
@@ -124,7 +124,7 @@
 把下面這段貼給 Claude Code（或其他能讀檔、跑 Python 的 agent）：
 
 ```text
-請讀 https://github.com/WizerdBaChe/motion-video-kit/tree/v1.1.0 的 AGENTS.md（固定用 v1.1.0 這個版本，不要用 main），照它的步驟：
+請讀 https://github.com/WizerdBaChe/motion-video-kit/tree/v1.2.0 的 AGENTS.md（固定用 v1.2.0 這個版本，不要用 main），照它的步驟：
 1. 先跑 verify/run_controls.py，把結果和 verify/controls_run.txt 對照後告訴我；
 2. 列出 docs/BUILD-SPEC.md 裡要對應到我環境的設定（資料夾、相依套件），等我確認；
 3. 確認後把 motion-video skill 與工具裝進我的 ~/.claude。
@@ -137,6 +137,7 @@
 |---|---|
 | 「做一支產品介紹片」「做宣傳片」「做旁白說明動畫」 | agent 先問用途、受眾、能量；寫導演表給你核准；再建頁面、輸出、量測、審片 |
 | 「這支片的段落怎麼換、轉場怎麼做、運鏡怎麼走」 | 讀節奏、轉場與運鏡的規則文件，給有證據等級標示的建議 |
+| 「這句旁白重錄了」「換掉這張圖」「改這句字幕」 | 只換那一樣，只重畫變了的秒數，審片也只看那幾秒（`render.py --revise`、`tl.py voice --swap`、`review.py revise`） |
 | 「幫我量這支片有沒有照節拍」 | 呼叫對應的量測儀器（節拍對齊、旁白鎖定、運動密度…） |
 
 ### 不裝 agent，自己看一次導演表
@@ -174,27 +175,43 @@ flowchart LR
 
 </details>
 
-## 這版有什麼（v1.1.0）
+## 這版有什麼（v1.2.0）
 
-**v1.1.0 新增**（完整清單見 [`CHANGELOG.md`](CHANGELOG.md)）：
+**v1.2.0 新增：改一點，只重做那一點**（完整清單見 [`CHANGELOG.md`](CHANGELOG.md)）
+
+`render.py --revise` 把片子切成每 2 秒一塊、平行畫，自己找出哪幾塊變了，只重畫那幾塊。在一支 108.6 秒、1080x1350 的片上實測（32 執行緒的 Windows 11，n=1；同一支片原本逐格輸出要 324 秒）：
+
+| 改什麼 | 輸出時間 | 會動到什麼 |
+|---|---|---|
+| 換素材圖（改到 40 秒） | 56–64 秒 | 只有換圖的段落 |
+| 改一句字幕 | 32–38 秒 | 約 2 秒 |
+| 重錄一句旁白（短 0.3 秒） | 32 秒 | 那一句的 5 秒；其他句的時間不動 |
+| 只換聲音 | 14–17 秒 | 畫面不動 |
+| 前面多停 0.5 秒 | 65 秒 | 後面 72 秒都往後移 |
+
+- 這是輸出時間，不含改內容的時間。第一次輸出要全部畫，約 65 秒。
+- 每 5 格抽查一格，只出現 4 格以內的改動可能漏掉；改到那種地方用 `--revise full` 全部重畫。
+- **其他新增**：匯入自己錄的旁白（`tl.py voice --import`）、運鏡種類與構圖欄位、一盞一盞調光的圖層（`light_layers.py`）、審片狀態分得更細（沒填完、自己審自己都不算通過）、輸出檔標明 BT.709 色彩。
+
+**v1.1.0 新增**：
 
 - **收片感受檢查**：`review.py reception`，讓不知道片子在講什麼的盲讀者回報「這支片實際傳達了什麼」，再和作者在導演表宣告的主題、故事、對象比對；也附 G0／G2／G3 的讀片清單（閱讀輔助，不擋片）。自動 `read`／`judge` 要用另一個未附的隔離執行器並呼叫付費模型（每次審片約 US$0.3–1.5）；手寫答案檔不需要它。
 - **錄屏與實拍素材進片**：`tools/edit/` 新增 `derive.py`（抽格與音訊）、`mix.py`（旁白混音）、`footage_card.py`（素材閱讀卡）。
 - **導演表**：生成圖片要宣告生成路線（`gen_route`，TV-25）、頁面型影片先核准導演稿再建、音樂 PV 的歌詞節奏與音軌。
 - **渲染後預設掃描頁面**：每次渲染後自動跑 pagescan，新增慢速待機浮動（QF-6）、可調門檻的 QF-9／QF-10；只列「要你看」，不擋片。
 - **共用函式庫** `tools/work-structure/`（關係檢查與方向詞），安裝到 `~/.claude/tools/work-structure/`（見 [`AGENTS.md`](AGENTS.md) 安裝表）。
-- 控制項全部在空的 HOME 下執行，14 列全過；`numpy` 需 2.5.2 以上。
+- 控制項全部在空的 HOME 下執行；`numpy` 需 2.5.2 以上。
 
 **v1.0.0 起就有的部分**（括號內是這版重跑的數字，v1.0.0 當時是 201／45／43／16 項）：
 
 - **skill**：motion-video（路由與十步順序）＋ 五份方法文件（整片規則、片種、節奏轉場運鏡、建置與輸出、證據與儀器），加元件層動態參數表。
-- **導演表層**：`tools/timeline/`（`tl.py` validate / resolve / approve / view；257 項自我測試）。
+- **導演表層**：`tools/timeline/`（`tl.py` validate / resolve / approve / view / voice；368 項自我測試）。
 - **渲染與驗片**：`tools/filmkit/`（`render.py`、`check.py`、`transform.py`、規則檔與 FK-R 規則列；smoke 51 項）。
-- **審片迴圈**：`tools/review/`（G0–G3；113 項自我測試）。
-- **剪輯路線**：`tools/edit/`（EDL / OTIO、素材出處紀錄；81 項控制）。
+- **審片迴圈**：`tools/review/`（G0–G3；165 項自我測試）。
+- **剪輯路線**：`tools/edit/`（EDL / OTIO、素材出處紀錄；84 項控制）。
 - **29 支量測儀器**，各自帶 `--selftest`（另有 5 支輔助或比較腳本沒有自我測試，見 [`docs/EVIDENCE.md`](docs/EVIDENCE.md)）。
 - **範例片**：`films/fanout-pool-explainer/`，含導演表、頁面與字型。
-- 驗收腳本 K1–K8，每一項印出正確版與故意弄壞版的兩個值。
+- 驗收腳本 K1–K10，每一項印出正確版與故意弄壞版的兩個值。
 
 ## 你想要……就讀……
 
@@ -213,7 +230,7 @@ flowchart LR
 - **儀器是篩子，不是評審**：量測儀器告訴你「換段有沒有落在節拍上」「畫面有沒有在動」；影片好不好看、有沒有打動人，沒有任何儀器判得了，要人看。哪些規則是程式強制、哪些只是流程規則，見 [`docs/EVIDENCE.md`](docs/EVIDENCE.md)。
 - **防粗心，不防刻意繞路**：閘門擋得住漏填的欄位、格式錯誤、檔案壞掉、沒走驗證就發佈；擋不住一個刻意規避的 agent（導演表的「已核准」是檔案裡的欄位，沒有簽章）。
 - **規則的證據有等級**：每條規則標明 user（使用者看片判斷）、measured（儀器在參考片上量到）、verified（盲測 A/B 移動了結果）或 unvalidated（量過但從未實測模仿）。不要把 unvalidated 的規則當成已證明的。
-- **相依套件不少**：Python 3.12 加 numpy（2.5.2 以上；舊版如 2.2.6 會讓 `screenlines` 自我測試失敗）、scipy、matplotlib（素材閱讀卡需要）、opencv-python-headless、pillow、playwright（含 Chromium）、OpenTimelineIO，以及 ffmpeg；清單與授權見 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。剪輯路線的生成素材需要本機 ComfyUI，素材閱讀卡另可用 local-transcript-maker（`LTM_REPO`）、Windows OCR 語言包與 SAPI 語音，沒有時對應的測試印 `[skip] ... NOT DONE`（乾淨 HOME 下 5 行；「81/81」不含這些的實際執行）。控制項除了對本機 ComfyUI `127.0.0.1:8188` 的探測外不連網。
+- **相依套件不少**：Python 3.12 加 numpy（2.5.2 以上；舊版如 2.2.6 會讓 `screenlines` 自我測試失敗）、scipy、matplotlib（素材閱讀卡需要）、opencv-python-headless、pillow、playwright（含 Chromium）、OpenTimelineIO，以及 ffmpeg；清單與授權見 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。剪輯路線的生成素材需要本機 ComfyUI，素材閱讀卡另可用 local-transcript-maker（`LTM_REPO`）、Windows OCR 語言包與 SAPI 語音，沒有時對應的測試印 `[skip] ... NOT DONE`（乾淨 HOME 下 5 行；「84/84」不含這些的實際執行）。控制項除了對本機 ComfyUI `127.0.0.1:8188` 的探測外不連網。
 - **公開版不含**：案例庫與外部影片的分析、模仿實驗輸出、廠商函式庫壓縮檔（GSAP、three.js 等需自行取得）、原環境的作品目錄與作品契約工具、`effects.py`、`pagescan_feedback.py`（含其標註）、收片感受檢查的隔離執行器。被引用但未附的路徑列在 [`verify/unshipped_paths.txt`](verify/unshipped_paths.txt)。
 - **只在 Windows 11 + Python 3.12 實測**；macOS / Linux 沒有跑過。完整的 filmkit 自我測試有幾項需要原環境的作品契約目錄，乾淨環境下會回報「無法判定」，數字與原環境不同。
 - **成品影片的音軌**：公開的宣傳片與產品介紹 MP4 已移除音軌。

@@ -123,6 +123,8 @@ The output's parent folder must BE the page folder (D30, Q-8): `-o build/preview
 | `.filmkit/<out stem>.<run_id>.video.mp4` | `encode` | video-only partial |
 | `.filmkit/<out name>.<run_id>.partial` | `mux`, or the video partial renamed when there is no audio | publish candidate |
 | `.filmkit/frames/` | `capture` with `--keep-frames` | PNG per frame |
+| `.filmkit/chunks/` | `_fk/revise.py` (`--revise`) | the encoded 2 s chunks of the last published `--revise` render plus `index.json` (`run_id`, settings id, sha256 and live-animation count of every frame, canvas text per chunk); replaced only after a publish |
+| `.filmkit/previous-<out>` | `render.py --revise` | the film that the newest render replaced, for `review.py revise` |
 | `.filmkit/*.tmp` | `common.write_*_atomic` | temp file for every atomic write, including `check.*` and the sheet (Q-9); same volume as the target, so `os.replace` stays atomic; never in the page folder's top level, so `copy_build()` never copies one. `guard` deletes stale `*.tmp` on `CREATED` |
 
 Partials carry `run_id` (P-25d): a hard-killed run's orphan ffmpeg cannot collide with the next run. On entering `CREATED`, `guard` deletes partials of other run_ids under `.filmkit/` (retry as §6.0; a still-locked orphan file is left and noted, it does not fail the run).
@@ -401,7 +403,7 @@ Tab-separated `hash<TAB>first_arm<TAB>reason`; the first line's reason is `first
 
 ### 5.1 Flags (authoritative list, design §4; FK-INV-16 compares `--help` to it)
 
-`render.py <page> -o <out> --duration S --size WxH [--fps N] [--audio F] [--audio-expected yes|no] [--plan F] [--profile NAME] [--rules F [--target NAME]] [--film-type T] [--timeout S] [--ready-timeout S] [--check-timeout S] [--keep-frames] [--start S] [--gpu] [--no-pagescan] [--json]` (`--no-pagescan` added 2026-12-08: by user ruling, the page scan now runs by default after the check, and this flag skips it; README 〈Page scan〉. `--start` added 2026-10-19: frame i shows page time S + i/fps, silent only; `docs/agent-review-kbt-design.md` M2. `--gpu` added 2026-10-24 for r36: Chromium launched with the Direct3D 11 high-performance adapter instead of the software renderer; `render.json` `env.gpu_requested` and `env.webgl_renderer` record the request and the adapter WebGL reported)
+`render.py <page> -o <out> --duration S --size WxH [--fps N] [--audio F] [--audio-expected yes|no] [--plan F] [--profile NAME] [--rules F [--target NAME]] [--film-type T] [--timeout S] [--ready-timeout S] [--check-timeout S] [--keep-frames] [--start S] [--gpu] [--no-pagescan] [--revise [probe\|full]] [--jobs N] [--json]` (`--revise` added 2027-01-02: the film is drawn by several processes in 2 s chunks and only the chunks that changed since the last published `--revise` render are drawn again; `render.json` `revise` = `{mode, first, same_inputs, drawn_chunks, chunks, against_run, changed, new, ...}`, times in page seconds, `changed` / `new` null when there was nothing to compare with; the page scan then reads only the changed seconds; the rules are in README 〈Render〉 and the docstring of `_fk/revise.py`; without the flag nothing differs from before. `--no-pagescan` added 2026-12-08: by user ruling, the page scan now runs by default after the check, and this flag skips it; README 〈Page scan〉. `--start` added 2026-10-19: frame i shows page time S + i/fps, silent only; `docs/agent-review-kbt-design.md` M2. `--gpu` added 2026-10-24 for r36: Chromium launched with the Direct3D 11 high-performance adapter instead of the software renderer; `render.json` `env.gpu_requested` and `env.webgl_renderer` record the request and the adapter WebGL reported)
 
 `check.py <file> [--duration S] [--size WxH] [--fps N] [--profile NAME] [--audio-expected yes|no] [--plan F] [--plan-exemptions-only] [--render-record F] [--mounted-kit-hash H|none] [--out-prefix P] [--rules F [--target NAME]] [--film-type T] [--check-timeout S] [--json]`
 
@@ -945,6 +947,7 @@ Inherits design review-when. Also: Playwright, Chromium or ffmpeg version differ
 | `--keep-frames` | BR-12b |
 | `--start` | agent-review design M2 (review windows and stills; FK-WIN-1) |
 | `--gpu` | r36 (heavy WebGL shading; software capture of the reference page timed out a 30 s screenshot) |
+| `--revise`, `--jobs` | user 2027-01-02 (「只重畫改到的秒數，審查也只看改到的地方」); controls FK-REV-1 to FK-REV-3 |
 | `--json` | BR-12; D14 |
 | record write policy and retry (§6.0, §6.2) | BR-8b; FK-INV-6 |
 | lock and `lock.json` (§6.1) | BR-8b; D23; design §7.4 row 2 (v4.2) |

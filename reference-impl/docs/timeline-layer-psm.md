@@ -258,7 +258,7 @@ PSM decision: "product film" (design TV-9 "產品片") = slug ∈ {`intro-ad`, `
            "L2": {"est_dur": 2.0}}}
 ```
 
-An entry is one of two shapes. An author's estimate is `{est_dur}` (number > 0). A recording is written by `voice --import` (§8.1.3) as exactly `{state: "imported", wav, wav_nsha, dur_s, key: null, words_nsha}`; `words_nsha` is the sha256 of what the line had the voice say when it was imported (`say` when the line has one, else `text`; NFC, stripped). An entry with `est_dur` and `state` together, or any other shape, is `spec_invalid`. TL-2 (`voice`) adds its own states (§8.2). The file is optional: a narrated film without it gets every line estimated by rate.
+An entry is one of two shapes. An author's estimate is `{est_dur}` (number > 0). A recording is written by `voice --import` (§8.1.3) as exactly `{state: "imported", wav, wav_nsha, dur_s, key: null, words_nsha}`; `words_nsha` is the sha256 of what the line had the voice say when it was imported (`say` when the line has one, else `text`; NFC, stripped). A recording may also carry `at` (number ≥ 0), written only by `voice --import --swap` (2027-01-02): the start this line keeps. An entry with `est_dur` and `state` together, or any other shape, is `spec_invalid`. TL-2 (`voice`) adds its own states (§8.2). The file is optional: a narrated film without it gets every line estimated by rate.
 
 Duration source per line, first match (PSM decision; closes design §6.3 "手填或估算"):
 
@@ -458,7 +458,7 @@ Common flags on every sub-command: `--rules F` (default `<tools>/filmkit_rules.j
 | `at <film> <seconds> [--version n]` | TL-0 | read-only query (BR-11) |
 | `mark <film> --abandoned [--version n] --note "<words>"` | TL-0 (TL-3 adds `--delivered`, `--watched`) | state event |
 | `index [--check]` | TL-0 | rebuilds `components/INDEX.md`, `index.json` (+ evidence entries for selftest results); `--check` exits 1 when stale |
-| `voice <film> --import <dir>` | TL-0 (brought forward from TL-1, 2026-12-24) | §8.1.3 |
+| `voice <film> --import <dir> [--swap]` | TL-0 (brought forward from TL-1, 2026-12-24; `--swap` 2027-01-02) | §8.1.3 |
 | `compile <film> [--version n] [--discard-edits] [--rebase]` | TL-1 | §8.1 |
 | `voice <film>` | TL-2 (SKELETON) | §8.2 |
 | `intent <film>`, `revise <film>` | TL-3 (SKELETON) | §8.3 |
@@ -717,6 +717,8 @@ const card = TL.component("chapter-card.verb@1");
 **8.1.2 `FilmPage` runtime (`runtime/filmpage.js`, `build/index.html`)** — exposes `window.__setTime(t)` (synchronous; returns `undefined`) and `window.__ready` (a Promise resolved after fonts and images load), per filmkit's page contract (`render.py` help: "the HTML page (defines window.__setTime)"). At `t`: clear; `t < t0_first` → ground (`decisions.ground` or black); else the last picture clip with `t0 ≤ t`: inside its window → `drawTransition(u = (t − t0)/tdur, from = prev at min(t − t0_prev, d_prev), to = this at t − t0)`, else `draw(lt = min(t − t0, d))` (after `e_last`: `lt = d`, the tail hold); then overlays with `t0 ≤ t < e` in ascending `z`, `lt = t − t0`; then the caption component. An exception propagates (filmkit `page_runtime`, SG-5).
 
 **8.1.3 `voice --import <dir>` (D-T25, Y-8b)** — `<dir>/<line_id>.wav` per line (any local source); only 48 kHz mono 16-bit PCM WAV is accepted and each file is stored byte for byte, with no conversion and no silence trimming (the voice tool already trims, and a copy identical to its source keeps one hash and one length; 2026-12-24, replaces the planned ffmpeg convert-and-trim), as `voice/<line_id>-imp<sha8>.wav` (`sha8` = first 8 hex of the source file's sha256); `voice/lines.json` entry per §4.4 (Z-9: `key` null, the content hash is the identity). Every file of `<dir>` is checked before anything is written; bytes after the `data` chunk that are not a well-formed chunk refuse the file (LIST, bext and other ordinary trailing chunks pass). A recording belongs to the words it was recorded from: changing them afterwards is a blocking TV-12 row until the line is imported again; importing again accepts the current words, and names the lines whose words changed while their wav did not. `approve` copies the wavs into `versions/<n>/voice/` and records each as `{id, path, nsha}` in `approval.json` `fingerprint.voice`; that list and the `lines.json` entries take the place of the planned separate lock file and unchecked-recording mark. No step listens to a recording: `words_nsha` records which words it was made for, not that they are what is said.
+
+`--swap` (2027-01-02): `<dir>` holds only the retaken lines. The other entries keep their wav and their `words_nsha`, so a line whose words changed but was not retaken stays a TV-12 row. Every line gets `at` = its start in `build/timeline.resolved.json`, and `resolve` starts it at `max(at, previous line's end + min(its gap, 0.1 s))`: a shorter retake moves nothing, a longer one pushes the following lines only until their gaps absorb it. A resolved file that was not made from the recordings on file is refused (`not_current`). An import of the whole folder without `--swap` drops every `at`.
 
 **8.1.4 `film_plan.json` from the resolved version (bound to `tools/filmkit/film_plan.schema.json` and `_fk/spec.py PLAN_KEYS`)**
 

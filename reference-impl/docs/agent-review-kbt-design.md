@@ -182,6 +182,7 @@ Filmkit allows one output per page folder, so `tools/review` renders from a temp
 - CLI `review.py`:
   - `windows <film> [--only id,..] [--pre/--post]` renders the windows plus `strip.png` (8 fps, 6 cols) from `build/timeline.resolved.json`;
   - `stills <film>`;
+  - `revise <film>` (2027-01-02) after `render.py --revise` on a film that already passed: before/after sheets of the changed seconds and the key frames in them, under `review/revise-<n>/`; opens no gate round; refuses when the last render did not publish or had nothing to compare with;
   - `new <film> G<g>` creates an empty findings file with artefact hashes;
   - `check <film>` enforces §4.3 (exit 1 on violation);
   - `log <film>` generates `LOG.md`;
