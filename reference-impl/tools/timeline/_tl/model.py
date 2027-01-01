@@ -36,7 +36,30 @@ ENERGY = ("calm", "lively", "hype")
 RHYTHM = ("narration", "content", "lyrics")   # lyrics: formal-flow fix M3 (2026-11-29), music PV line starts
 ASSET_KINDS = ("capture", "logo", "font", "music", "image", "data", "footage")
 ASSET_KEYS = {"id", "kind", "path", "sha256", "license", "claims_ref", "portrays", "required", "gen_route"}
-GEN_ROUTES = ("cutout-green", "native-ground")
+GEN_ROUTES = ("cutout-green", "native-ground", "light-layers")
+# light-layers (user 2026-12-12, after experiments/probe-flow-p4-demo-2026-12-12): one locked frame generated as a
+# base, a "change nothing" control and one "this light off" edit per light; tools/edit/light_layers.py divides each
+# off edit by the control to get that light's layer. Every member names its set and role; an off edit names its light.
+LIGHT_ROLES = ("base", "null", "off")
+
+
+def gen_route_problem(gr) -> str | None:
+    """Shape of a gen_route record, shared by the timeline sheet, the edit adapters and edit.py (one home)."""
+    if not isinstance(gr, dict) or gr.get("route") not in GEN_ROUTES:
+        return f"route must be one of {' | '.join(GEN_ROUTES)}"
+    if gr["route"] == "native-ground" and "ground" in gr \
+            and not (isinstance(gr["ground"], str) and re.fullmatch(r"#[0-9a-fA-F]{6}", gr["ground"])):
+        return "ground must be #rrggbb"
+    if gr["route"] == "light-layers":
+        if not (isinstance(gr.get("set"), str) and gr["set"].strip()):
+            return "light-layers needs set (the frame this edit belongs to)"
+        if gr.get("role") not in LIGHT_ROLES:
+            return f"light-layers needs role {' | '.join(LIGHT_ROLES)}"
+        if gr["role"] == "off" and not (isinstance(gr.get("light"), str) and gr["light"].strip()):
+            return "light-layers role off needs light (which light this edit turned off)"
+    elif set(gr) & {"set", "role", "light"}:
+        return "set / role / light belong to route light-layers only"
+    return None
 STATE_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,23}$")
 TRACK_KEYS = {"picture", "overlay", "narration", "music", "sfx", "captions"}
 ROLES = ("opening", "feature", "chapter-card", "end-card", "interlude")
@@ -45,10 +68,15 @@ FAMILIES = ("opening", "chapter-card", "end-card", "feature-frame", "ui-demo", "
             "transition", "camera", "background", "motif", "caption")
 CAMERA_GOALS = ("lead-eye", "section-change", "show-product", "opening-in", "ambience", "none")
 CAMERA_METHODS = ("stage-2d", "card-3d", "scene-3d", "single-layer", "footage")
+# production-order.md D0 (user ruling 2026-12-12, source case C80)
+CAMERA_KINDS = ("push-in", "pull-out", "truck", "pedestal", "pan", "tilt", "roll", "orbit", "follow",
+                "dolly-zoom", "rack-focus", "handheld", "locked")
+# production-order.md 構圖 (user ruling 2026-12-12, P3-a): what one frame looks like, separate from camera motion
+SHOT_SIZES = ("wide", "full", "medium", "close", "extreme-close")
 INTENT_KINDS = ("cut_on_line", "cut_on_bar", "end_hold", "ground_locked", "claims_traceable")
 TEXT_FIELDS = ("headline", "visual", "data", "layout", "what")
 CLIP_KEYS = {"id", "role", "at", "dur", "motion_intent", "freedom", "device", "transition_in", *TEXT_FIELDS,
-             "claims", "camera", "ref_seg", "ref_what", "evidence", "override", "declares", "ground_exception",
+             "claims", "camera", "shot", "ref_seg", "ref_what", "evidence", "override", "declares", "ground_exception",
              "speed", "intents", "keys", "shows_state", "covers"}
 OVERLAY_KEYS = (CLIP_KEYS - {"transition_in", "speed"}) | {"z"}
 LINE_KEYS = {"id", "text", "say", "asr", "section", "gap_after", "claim"}
@@ -340,11 +368,11 @@ def _assets(v: _V, assets) -> set:
                 v.schema(where, f"required {r!r}", "{min_visible_s?: number > 0, no_crop?: bool}")
         if "gen_route" in a:
             gr = a["gen_route"]
-            ok = isinstance(gr, dict) and set(gr) <= {"route", "ground", "why"} and gr.get("route") in GEN_ROUTES \
-                and nonempty_str(gr.get("why")) \
-                and ("ground" not in gr or (isinstance(gr["ground"], str) and re.fullmatch(r"#[0-9a-fA-F]{6}", gr["ground"])))
+            ok = isinstance(gr, dict) and set(gr) <= {"route", "ground", "why", "set", "role", "light"} \
+                and nonempty_str(gr.get("why")) and gen_route_problem(gr) is None
             if not ok:
-                v.schema(where, f"gen_route {gr!r}", "{route: cutout-green|native-ground, why: str, ground?: #rrggbb}")
+                v.schema(where, f"gen_route {gr!r}", "{route: " + "|".join(GEN_ROUTES) + ", why: str, ground?: #rrggbb, "
+                         "set/role/light (light-layers only)}")
     return ids
 
 
@@ -536,16 +564,31 @@ def _clip(v: _V, c, kind: str, i: int, clip_ids: dict, asset_ids: set, stock, in
                 _claim(v, where, val, asset_ids)
     if "camera" in c:
         cam = c["camera"]
-        if not (isinstance(cam, dict) and set(cam) <= {"move", "pace", "goal", "method"}):
-            v.schema(where, f"camera {cam!r}", "{move?, pace?, goal?, method?}")
+        if not (isinstance(cam, dict) and set(cam) <= {"move", "pace", "goal", "method", "kind", "constraint"}):
+            v.schema(where, f"camera {cam!r}", "{move?, pace?, goal?, method?, kind?, constraint?}")
         else:
             if "goal" in cam and cam["goal"] not in CAMERA_GOALS:
                 v.schema(where, f"camera.goal {cam['goal']!r}", " | ".join(CAMERA_GOALS))
             if "method" in cam and cam["method"] not in CAMERA_METHODS:
                 v.schema(where, f"camera.method {cam['method']!r}", " | ".join(CAMERA_METHODS))
-            for k2 in ("move", "pace"):
+            if "kind" in cam and cam["kind"] not in CAMERA_KINDS:
+                v.schema(where, f"camera.kind {cam['kind']!r}", " | ".join(CAMERA_KINDS))
+            for k2 in ("move", "pace", "constraint"):
                 if k2 in cam and not isinstance(cam[k2], str):
                     v.schema(where, f"camera.{k2} not a string", "a string")
+    if "shot" in c:
+        sh = c["shot"]
+        if not (isinstance(sh, dict) and set(sh) <= {"size", "lens_mm", "focus", "key_light"}):
+            v.schema(where, f"shot {sh!r}", "{size?, lens_mm?, focus?, key_light?}")
+        else:
+            if "size" in sh and sh["size"] not in SHOT_SIZES:
+                v.schema(where, f"shot.size {sh['size']!r}", " | ".join(SHOT_SIZES))
+            if "lens_mm" in sh and not (isinstance(sh["lens_mm"], (int, float)) and not isinstance(sh["lens_mm"], bool)
+                                        and sh["lens_mm"] > 0):
+                v.schema(where, f"shot.lens_mm {sh['lens_mm']!r}", "a number > 0")
+            for k2 in ("focus", "key_light"):
+                if k2 in sh and not isinstance(sh[k2], str):
+                    v.schema(where, f"shot.{k2} not a string", "a string")
     if "evidence" in c and not (isinstance(c["evidence"], dict) and all(isinstance(x, str) for x in c["evidence"].values())):
         v.schema(where, "evidence", "{\"<field>\": \"<text>\"}")
     if "override" in c:
@@ -827,6 +870,30 @@ def _sfx(v: _V, sfx: list, clip_ids: dict, line_ids: list, policy):
 
 
 # ---------------------------------------------------------------- voice/lines.json (PSM 4.4)
+IMPORTED_KEYS = ("state", "wav", "wav_nsha", "dur_s", "key", "words_nsha")  # written by `tl.py voice --import` (PSM 8.1.3)
+
+
+def imported_problem(lid: str, e: dict) -> tuple[str, str] | None:
+    """(measured, expected) when an entry with `state` is not exactly the `imported` shape, else None."""
+    if e["state"] != "imported":
+        return f"unknown state {e['state']!r}", "state: imported"
+    if set(e) - {"at"} != set(IMPORTED_KEYS):        # `at`: the start this line keeps (`voice --import --swap`)
+        return f"keys {sorted(e)}", f"exactly the keys {sorted(IMPORTED_KEYS)}"
+    if not (isinstance(e["wav"], str) and re.fullmatch(rf"voice/{re.escape(lid)}-imp[0-9a-f]{{8}}\.wav", e["wav"])):
+        return f"wav {e['wav']!r}", f"voice/{lid}-imp<8 hex>.wav"
+    if not (isinstance(e["wav_nsha"], str) and HEX64_RE.match(e["wav_nsha"])):
+        return f"wav_nsha {e['wav_nsha']!r}", "64 hex digits"
+    if not (is_num(e["dur_s"]) and e["dur_s"] > 0):
+        return f"dur_s {e['dur_s']!r}", "a number > 0"
+    if "at" in e and not (is_num(e["at"]) and e["at"] >= 0):
+        return f"at {e['at']!r}", "a number >= 0"
+    if e["key"] is not None:
+        return f"key {e['key']!r}", "null"
+    if not (isinstance(e["words_nsha"], str) and HEX64_RE.match(e["words_nsha"])):
+        return f"words_nsha {e['words_nsha']!r}", "64 hex digits"
+    return None
+
+
 def validate_lines_json(obj, line_ids: list[str]) -> list[dict]:
     v = _V()
     if not isinstance(obj, dict) or set(obj) != {"schema_version", "lines"} or obj.get("schema_version") != 1 \
@@ -846,8 +913,10 @@ def validate_lines_json(obj, line_ids: list[str]) -> list[dict]:
             v.add(where, "tv1.lines_json", "est_dur and state together", "one of them",
                   fmt={"detail": f"spec_invalid: {lid} 同時有 est_dur 與 state"})
         elif "state" in e:
-            v.add(where, "tv1.lines_json", "tool-written entry (state)", "est_dur only in TL-0",
-                  fmt={"detail": f"{lid} 的錄音狀態要到 TL-1 才支援"})
+            bad = imported_problem(lid, e)
+            if bad:
+                v.add(where, "tv1.lines_json", f"{lid}: {bad[0]}", bad[1],
+                      fmt={"detail": f"{lid} 的匯入紀錄不合（{bad[0]}）"})
         elif set(e) != {"est_dur"} or not (is_num(e["est_dur"]) and e["est_dur"] > 0):
             v.add(where, "tv1.lines_json", repr(e), "{est_dur: number > 0}", fmt={"detail": f"{lid} 的 est_dur 不合"})
     return v.rows

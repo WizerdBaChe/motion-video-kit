@@ -651,7 +651,7 @@ author: （若有人在 APPROVED 之後直接改 clips/S3.js 再 compile → TV-
 
 - `Component.family`：`opening`、`chapter-card`、`end-card`、`feature-frame`、`ui-demo`、`data-viz`、`text-treatment`、`transition`、`camera`、`background`、`motif`、`caption`。
 - `stock_devices`（老梗族，存在規則檔，可由使用者增減）：`particle-burst`、`tunnel`、`floating-card-pile`、`glitch`、`big-text-as-design`、`fake-hud`（production-order E）。元件以 `stock: true` 標記；片段的 `device.family` 也可以是其中之一。
-- `camera.goal`（D1）：`lead-eye`、`section-change`、`show-product`、`opening-in`、`ambience`、`none`；`camera.method`（D2）：`stage-2d`、`card-3d`、`scene-3d`、`single-layer`、`footage`。
+- `camera.goal`（D1）：`lead-eye`、`section-change`、`show-product`、`opening-in`、`ambience`、`none`；`camera.method`（D2）：`stage-2d`、`card-3d`、`scene-3d`、`single-layer`、`footage`；`camera.kind`（D0，2026-12-12 新增，值見 production-order D0，程式端是 `CAMERA_KINDS` in `tools/timeline/_tl/model.py`）與 `camera.constraint`（一條可檢查的約束，字串）；`shot`（構圖，2026-12-12 新增，見 production-order〈構圖〉K1）：`size` 為 `wide`、`full`、`medium`、`close`、`extreme-close`（程式端 `SHOT_SIZES`），`lens_mm` 正數，`focus` 對焦物件 id，`key_light` 字串。
 - 基調只由 `decisions.energy` 定；`device.tone`（選填）只能比它更窄。
 
 ### 7.5 意圖宣告與量測（BR-13）

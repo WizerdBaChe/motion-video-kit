@@ -94,9 +94,12 @@
         },
         "gen_route": {
           "type": "object", "additionalProperties": false, "required": ["route", "why"],
-          "description": "How a generated image was made (TV-25, user ruling 2026-12-08): cutout-green = green-screen generation + cutout, for an object used on its own; native-ground = generated directly on the film's ground colour, for a whole frame",
-          "properties": {"route": {"enum": ["cutout-green", "native-ground"]},
+          "description": "How a generated image was made (TV-25, user ruling 2026-12-08): cutout-green = green-screen generation + cutout, for an object used on its own; native-ground = generated directly on the film's ground colour, for a whole frame; light-layers (user 2026-12-12) = one locked frame as a base, a change-nothing control and one light-off edit per light (set, role, light), split into per-light layers by tools/edit/light_layers.py",
+          "properties": {"route": {"enum": ["cutout-green", "native-ground", "light-layers"]},
                          "ground": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+                         "set": {"$ref": "#/$defs/nonempty"},
+                         "role": {"enum": ["base", "null", "off"]},
+                         "light": {"$ref": "#/$defs/nonempty"},
                          "why": {"$ref": "#/$defs/nonempty"}}
         },
         "required": {
@@ -158,8 +161,14 @@
                    "properties": {"headline": {"$ref": "#/$defs/claim"}, "data": {"$ref": "#/$defs/claim"}}},
         "camera": {"type": "object", "additionalProperties": false,
                    "properties": {"move": {"type": "string"}, "pace": {"type": "string"},
+                                  "kind": {"enum": ["push-in", "pull-out", "truck", "pedestal", "pan", "tilt", "roll", "orbit", "follow", "dolly-zoom", "rack-focus", "handheld", "locked"]},
+                                  "constraint": {"type": "string"},
                                   "goal": {"enum": ["lead-eye", "section-change", "show-product", "opening-in", "ambience", "none"]},
                                   "method": {"enum": ["stage-2d", "card-3d", "scene-3d", "single-layer", "footage"]}}},
+        "shot": {"type": "object", "additionalProperties": false,
+                 "properties": {"size": {"enum": ["wide", "full", "medium", "close", "extreme-close"]},
+                                "lens_mm": {"type": "number", "exclusiveMinimum": 0},
+                                "focus": {"type": "string"}, "key_light": {"type": "string"}}},
         "ref_seg": {"type": "string"}, "ref_what": {"type": "string"},
         "evidence": {"type": "object", "additionalProperties": {"type": "string"}},
         "override": {
@@ -205,7 +214,7 @@
                   "properties": {"asset": {"type": "string"}, "start_lt": {"$ref": "#/$defs/num_ge0"},
                                  "table": {"type": "array", "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}}}},
         "at": true, "dur": true, "motion_intent": true, "freedom": true, "device": true, "headline": true, "visual": true,
-        "data": true, "layout": true, "what": true, "claims": true, "camera": true, "ref_seg": true, "ref_what": true,
+        "data": true, "layout": true, "what": true, "claims": true, "camera": true, "shot": true, "ref_seg": true, "ref_what": true,
         "evidence": true, "override": true, "declares": true, "ground_exception": true, "intents": true, "keys": true,
         "shows_state": true, "covers": true
       },
@@ -220,7 +229,7 @@
         "role": {"const": "overlay"},
         "z": {"type": "integer", "minimum": 1},
         "at": true, "dur": true, "motion_intent": true, "freedom": true, "device": true, "headline": true, "visual": true,
-        "data": true, "layout": true, "what": true, "claims": true, "camera": true, "ref_seg": true, "ref_what": true,
+        "data": true, "layout": true, "what": true, "claims": true, "camera": true, "shot": true, "ref_seg": true, "ref_what": true,
         "evidence": true, "override": true, "declares": true, "ground_exception": true, "intents": true, "keys": true,
         "shows_state": true, "covers": true
       },

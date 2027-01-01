@@ -66,22 +66,23 @@
 - **INV-R5** Maker 可以拒絕 POLISH，但要附一行理由（U-2 自由發揮）；不能拒絕 BLOCKER，只能反駁 (`rebutted`) 依據不成立，由 Director 決定。
 - **INV-R6** 每個關卡最多 3 輪；第 3 輪結束還有未解的 BLOCKER → 往下走並標註，交付的 verdict 列出全部未解項目（U-4）。
 - **INV-R7** 整片渲染只在 G3 發生；G2 每輪只重算被改到的片段窗。
-- **INV-R9** 涵蓋率：每輪 findings 對本輪渲染的每個片段窗都有一行（意見，或 `none` 加上看了什麼）（§8b P-1）。
+- **INV-R9** 涵蓋率：每輪 findings 對本輪渲染的每個片段窗都有一行（意見，或 `none` 加上看了什麼）；G0、G3 不分窗，整輪至少要有一行（§8b P-1）。
 - **INV-R10** 一條意見只指一個元素並寫出幅度，不寫全片泛用規則（§8b P-3）。
-- **INV-R8** 交付的 `verdict.md` 第一行是 `reviewer: dispatcher-main-loop`，並帶 `user_watched: no` 和 `unresolved:` 清單。
+- **INV-R8** 交付的 `verdict.md` 第一行是 `reviewer: dispatcher-main-loop`，並帶 `user_watched: no` 和 `unresolved:` 清單。`verdict.md` 已是別的審查者寫的（第一行不同）時不覆寫，改寫 `verdict-dispatcher.md`（格式相同），`works_contract.py deliver` 兩份都讀（[提案單·提議修法](~/.claude/outputs/works-review-verdict-clobber-20261201/提案單_審查結論檔被覆寫_20261201.md)）。
 
 ### 3.3 流程狀態機 (statechart)
 
 ```
 BRIEF ─G0─> STORYBOARD_AGREED ─G1─> KEYS_OK ─G2─> WINDOWS_OK ─G3─> DELIVERED
-  each gate: OPEN → (round n: findings → response → recheck)* → PASSED | PASSED_WITH_OPEN (n = 3)
+  each gate: NOT_STARTED → UNFILLED (a round is opened and a window has no line yet; G0 / G3 have no windows: no line at all, INV-R9)
+             → OPEN → ANSWERED → (round n: findings → response → recheck)* → PASSED | PASSED_WITH_OPEN (n = 3) | SELF_REVIEWED (G1-G3, last round by the maker)
   any edit to film.timeline.json after STORYBOARD_AGREED that adds/removes a Key or Seam
   → back to G1 for the touched clips only
 ```
 
 | 關卡 | 誰審誰 | 看什麼 | 能擋什麼 |
 |---|---|---|---|
-| **G0 分鏡互審** | Maker 審 Director 的 `film.timeline.json`（這就是「互審」的反方向） | 能不能做、哪裡寫得模糊、有沒有違反禁止清單、每段有沒有 K；片型骨架的必備列有沒有寫進分鏡（科普片：約 3 秒內宣告主題、從屬類比、結尾呼籲＋結尾卡，`film-types.md` §3；2026-10-19 fanout v1 三項全漏而四關都沒抓到）；故事型片（音樂 PV、MAD、動畫等）另答兩份清單：情緒缺口（逐段觀眾知道什麼、感覺什麼、缺哪個鋪墊鏡）與角色換鏡連續性（在場、左右、視線、光向、服裝與手持物、物體狀態），題目在 `tools/review/checklists.json`，`review.py new G0` 放進骨架（2026-12-07，link-batch 提案單方案 1）；G2／G3 另有事件回饋疊層清單（同檔 `FX-LAYERS`） | 違反禁止清單、做不到的要求；其餘是問題，不是擋件 |
+| **G0 分鏡互審** | Maker 審 Director 的 `film.timeline.json`（這就是「互審」的反方向） | 能不能做、哪裡寫得模糊、有沒有違反禁止清單、每段有沒有 K；片型骨架的必備列有沒有寫進分鏡（科普片：約 3 秒內宣告主題、從屬類比、結尾呼籲＋結尾卡，`film-types.md` §3；2026-10-19 fanout v1 三項全漏而四關都沒抓到）；故事型片（音樂 PV、MAD、動畫等）另答兩份清單：情緒缺口（逐段觀眾知道什麼、感覺什麼、缺哪個鋪墊鏡）與角色換鏡連續性（在場、左右、視線、光向、服裝與手持物、物體狀態），題目在 `tools/review/checklists.json`，`review.py new G0` 放進骨架（2026-12-07，link-batch 提案單方案 1）；每支片另答一題重複物件（同檔 `G0-OBJ`，2026-12-27 起試用，留不留見等待池 W65）；G2／G3 另有事件回饋疊層清單（同檔 `FX-LAYERS`） | 違反禁止清單、做不到的要求；其餘是問題，不是擋件 |
 | **G1 關鍵靜止畫面** | Director 審 Maker | 每個 K 在其 t 的靜止畫面：字讀得到、沒被切到、產品畫面正確、禁止清單；類比物件在這個姿態下仍符合自己的物理構造（2026-10-20 v2.1：半收的扇子扇骨和扇面分家，G1 漏看）；結尾幾拍有沒有同一句重複出現 | INV-R4 的硬項目；**不判斷好不好看** |
 | **G2 片段窗** | Director 審 Maker | 每個 K 窗與 Seam 窗的 strip（加上原則視角 §5）＋ 量測工具：`blurdip`／`shapematch` 量接縫、`density` 量畫面滿度 | 硬項目 BLOCKER；感覺 → POLISH |
 | **G3 整片** | Director 審 Maker | `check.md`、1 fps 縮圖表、`works_contract review` 並排圖（參考） | filmkit 擋件列、硬項目 |
@@ -129,7 +130,7 @@ Maker 在同一支片內用 SendMessage 接續，保留它的建置上下文；�
 1. Maker 渲染（G1：still；G2：被動到的片段窗；G3：整片），然後回報「已完成」，不附自評。
 2. Director 依 §3.3 的表讀產物，寫 `findings.json`；從第 2 輪起，先用同一秒、同一位置的前後對照檢查上一輪的修正（build-and-export §3 第 4 項）。
 3. Director 用 SendMessage 呼叫 Maker：「讀 `review/G2-1.findings.json`，修改後回 `review/G2-1.response.json`」。
-4. 沒有未解的 BLOCKER → 這一關通過；第 3 輪後仍有 → `PASSED_WITH_OPEN`，未解項目帶到交付（INV-R6）。
+4. 每一輪都填完（INV-R9），最後一輪沒有 BLOCKER，前幾輪的 BLOCKER 也都有回覆（`fixed`，或附理由的 `rebutted`）→ 這一關通過；有任何一輪沒填完 → `UNFILLED`，不算通過（2026-12-22 以前，空白的表會顯示成 `PASSED`）；第 3 輪後仍有、而且都有回覆 → `PASSED_WITH_OPEN`，未解項目帶到交付（INV-R6）。2026-12-27 起多兩個狀態：BLOCKER 都有回覆、還沒有人再看一次 → `ANSWERED`（以前顯示 `OPEN`）；G1–G3 本來會通過，但最後一輪是製作者自己寫的 → `SELF_REVIEWED`（以前顯示 `PASSED`）。`SELF_REVIEWED` 不能交片，因為 G1–G3 由 Director 審（§3.3）；3 輪上限按作者分開算，製作者用掉的輪數不佔 Director 的。
 
 ## 5. 審查視角：動態原則
 
@@ -184,7 +185,7 @@ Filmkit allows one output per page folder, so `tools/review` renders from a temp
   - `new <film> G<g>` creates an empty findings file with artefact hashes;
   - `check <film>` enforces §4.3 (exit 1 on violation);
   - `log <film>` generates `LOG.md`;
-  - `verdict <film>` writes `deliver/_review/verdict.md` with `reviewer: dispatcher-main-loop`, `user_watched: no`, `unresolved:` (INV-R8).
+  - `verdict <film>` writes `deliver/_review/verdict.md` with `reviewer: dispatcher-main-loop`, `user_watched: no`, `unresolved:` (INV-R8); `verdict-dispatcher.md` when `verdict.md` is another reviewer's, which is kept.
 - Selftest controls:
   - a BLOCKER with `basis.kind: feel` → exit 1;
   - `declined` on a BLOCKER → exit 1;

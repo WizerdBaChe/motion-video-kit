@@ -264,7 +264,7 @@ Validation: `spec.validate_plan(obj) -> list[str]` (empty = valid), stdlib only.
   "schema_version": 1,
   "profiles": {
     "lab-round": {
-      "video": {"codec": "libx264", "crf": 16, "preset": "slow", "pix_fmt": "yuv420p", "faststart": true},
+      "video": {"codec": "libx264", "crf": 16, "preset": "slow", "pix_fmt": "yuv420p", "color": "bt709", "faststart": true},
       "audio": {"codec": "aac", "bitrate": "192k", "channels": 2},
       "fps_default": 30,
       "timeouts_s": {"render": 3600, "ready": 30, "check": 600, "transform": 900},
@@ -388,7 +388,7 @@ Tab-separated `hash<TAB>first_arm<TAB>reason`; the first line's reason is `first
 | `RunEvent` | `state`, `at` (ISO time), `kind`, `message`, `hint`, `progress` |
 | `RunSummary` | `final_state`, `kind`, `hint`, `n_frames`, `duration_s`, `width`, `height`, `video_codec`, `pix_fmt`, `audio_desc`, `steps: list[(name, ok)]`, `out_path`, `published: bool`. For standalone `check.py` (no render), `final_state = "CHECKED"`, `steps = []`, and the file fields come from `ProbeFacts` (Q-6f) |
 | `ProfileArgs` | `name`, `video_args: list[str]`, `audio_args: list[str]`, `container_args: list[str]` (incl. `-movflags +faststart` when the profile says so); all four go to `render.json.profile` |
-| `ProbeFacts` | `readable`, `n_frames`, `video_duration_s`, `audio_duration_s`, `width`, `height`, `fps_avg`, `fps_r`, `fps_constant`, `video_codec`, `pix_fmt`, `faststart`, `audio: {codec, channels, sample_rate}\|None`, `error` |
+| `ProbeFacts` | `readable`, `n_frames`, `video_duration_s`, `audio_duration_s`, `width`, `height`, `fps_avg`, `fps_r`, `fps_constant`, `video_codec`, `pix_fmt`, `faststart`, `audio: {codec, channels, sample_rate}\|None`, `error`, `color` (`"bt709"`, `None` = no tag, else the tags as found) |
 | `Interval` | `t0`, `t1`, `open_at_end: bool` |
 | `ScanEvents` | `black: list[Interval]`, `frozen: list[Interval]`, `silent: list[Interval]`, `audio_peak_db: float\|None` (`-inf` allowed), `loudness: {integrated_lufs, true_peak_db}\|None`, `error`, `finished: bool`, `frozen_local_motion: list[(t0, t1, median)]` (W32), `notes: list[str]` (W32; a skipped local-motion pass, appended to the check notes) |
 | `CheckRow` | the §4.3 row fields |
@@ -596,7 +596,7 @@ def publish(partial: Path, out_path: Path, record: Publishable) -> str   # set_p
 - Encoder: `-f image2pipe -c:v png -framerate <fps> -i -`, video args, then `container_args` = `-movflags +faststart` when `profile.video.faststart` (D29), `-f mp4`. So a film without audio is published with `moov` first (P-5).
 - Sequence inside `CAPTURING` (Y-7(b), P-22): last frame → `close_stdin()` → resample (M2) → `wait()`; nonzero → `FAILED(encode)`. Then `MUXING` (audio) or `VERIFYING` (no audio; the video partial is renamed to the publish partial within `.filmkit/`).
 - `mux`: `-i video_partial -i audio -map 0:v:0 -map 1:a:0 -c:v copy -c:a <codec> -b:a <bitrate> -movflags +faststart -f mp4`. Never `-af`, `-filter:a`, `-ac`, `-ar`, `-shortest`, `-t` (design §1.4). Mono stays mono (FK-R-5 then FAIL/blocking with a hint to supply stereo); sample rate unchanged; no trim or pad (`FK-R-5#length` reports the difference).
-- `verify_partial`: frame count exactly `expected.n_frames`, size equal, codec and `pix_fmt` per profile, faststart per profile (tolerance 0).
+- `verify_partial`: frame count exactly `expected.n_frames`, size equal, codec and `pix_fmt` per profile, faststart per profile (tolerance 0), and the colour tag per profile (`color: bt709` = limited range, BT.709 matrix, transfer and primaries; added 2026-12-24, before that ffmpeg converted with BT.601 and wrote no tag).
 - Timeout or Ctrl-C after the rename completes step 3 and ends `DONE` (Y-7a).
 
 ### 6.5 probe, scan (P-1, D25, SG-15)

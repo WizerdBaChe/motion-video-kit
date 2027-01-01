@@ -182,6 +182,14 @@ _CANVAS_LOG_JS = """(() => {
 })();"""
 _CANVAS_READ_JS = """() => { const L = window.__fkGlyphLog; if (!L) return null;
   return {calls: L.calls, fonts: [...L.fonts].map(([k, e]) => [k, e.calls, [...e.chars]])}; }"""
+_CANVAS_TAKE_JS = """() => { const L = window.__fkGlyphLog; if (!L) return null;
+  const out = {calls: L.calls, fonts: [...L.fonts].map(([k, e]) => [k, e.calls, [...e.chars]])};
+  L.calls = 0; L.fonts.clear(); return out; }"""
+_CANVAS_ADD_JS = """(d) => { const L = window.__fkGlyphLog; if (!L || !d) return;
+  L.calls += d.calls;
+  for (const [k, n, chars] of d.fonts) { let e = L.fonts.get(k);
+    if (!e) { e = {calls: 0, chars: new Map()}; L.fonts.set(k, e); }
+    e.calls += n; for (const [c, t] of chars) if (!e.chars.has(c)) e.chars.set(c, t); } }"""
 _GLYPH_PROBE_REMOVE_JS ="() => { const h = document.getElementById('fk-glyph-host'); if (h) h.remove(); }"
 
 
@@ -598,6 +606,14 @@ class PlaywrightBackend:
             except Exception:
                 pass
         return int(data["calls"]), examined
+
+    def take_canvas_text(self) -> dict | None:
+        """The canvas text logged since the last call, and the log emptied (a capture process of the revision lane)."""
+        return self.page.evaluate(_CANVAS_TAKE_JS)
+
+    def add_canvas_text(self, data: dict | None) -> None:
+        """Canvas text another process logged, so that glyph_fallback_report() reads every frame of the film."""
+        self.page.evaluate(_CANVAS_ADD_JS, data)
 
     def glyph_fallback_report(self) -> dict | None:
         """The facts for load_report.glyph_fallback; None when the probe is off (a selftest fixture)."""

@@ -38,6 +38,14 @@ Beat alignment for motion and cuts (T01):
 | Fade | — | disturbs least (user, r12) |
 | Impact frames (lab probe 2026-11-01) | a few abstract stills replacing the frames just before the impact; 3 stills x 2 frames (0.2 s) read as too long, not a burst (user) | ONLY a physically intuitive impact shown in the picture (strike, heavy blow, slash, shatter), synced to it: punch lands → black-white flash → target breaks. Music PV, film, animation PV. Not a transition and not a beat device: a UI hype ad was unsuitable (once barely registers, every accent is excessive). Keep apart: hit effect (drawn impact graphic) / black-white flash (whole-frame technique) / hit-stop (time freeze, objects react); colour is not the point. Ordinary films use visual-effect cards instead (user 2026-11-01) |
 
+Two devices taken in by the user on 2026-12-31 (「都收」), claim tier, never tried on a film of ours; source and limits:
+`<lab>\docs\research\借鏡筆記_motion-design-skills_20261231.md`.
+- **Sound bridge (J-cut, L-cut)**: at a section change the sound arrives before the picture, or stays on over the next
+  picture. No frame count has evidence: the first film that uses it shows the user two lengths. In a narrated film the
+  new section's picture still lands on its first line (§1).
+- **Speed ramp**: slow into the one moment that must be read, slowest frame on it, spring back to full speed. Once per
+  film, on its most important moment. A code-rendered frame needs no interpolation: bend the time curve.
+
 One transition kind for a whole product tour (an ad may use more, whole-film §3 still applies); 3-4 kinds for a data showreel. The dim
 transition in an imitation stretched its empty frame to 0.4-0.5 s and left an empty product
 window: cap empty time at 0.2 s and fade the window out fully (r3).
@@ -96,5 +104,21 @@ screen; opening lead-in; ambience (slow drift, no information). Parameters diffe
   lab `experiments/probe-dolly-zoom-2026-11-29`): confirm it with a separate subject-size
   check, never from camflow alone. Raster text blurs when pushed: draw at the largest
   scale or keep vectors.
+- Move kinds (lab `docs/production-order.md` D0, user 2026-12-12, from case C80): name the
+  move with one `camera.kind` from push-in, pull-out, truck, pedestal, pan, tilt, roll, orbit,
+  follow, dolly-zoom, rack-focus, handheld, locked, and give it ONE checkable constraint
+  (`camera.constraint`: "foreground moves faster than background", "subject stays centred",
+  "subject size unchanged"). truck/pedestal show parallax, pan/tilt do not; a flat 2D stage's
+  horizontal slide is `pan`. camflow cannot tell these pairs apart: read the code or the
+  foreground/background speed. The same "kind + start->end + pace + constraint" sentence is
+  the prompt shape for generated video (`edit.py gen`). handheld and dolly-zoom are stylistic
+  devices: all the way or not at all; never handheld on a layer with live text.
+- Place = shot (lab PO D1 note, user 2026-12-12, case C78, n=1 measured, no imitation yet):
+  on one persistent stage (map, big picture) the camera moves only when the narration's
+  place changes, starting near that clause's onset (C78: -0.15..+0.6 s, 9 of 9 moves); a new
+  fact at the same place is stacked as a prop, no move. Travel distance follows semantic
+  distance ("half a world away" -> both places in frame). Two phases: fast travel 0.9-1.6 s
+  (x0.33-x1.39 with pan), props land after arrival, optional slow push ~0.04-0.05/s. Captions
+  stay off the moving layer (`single-layer`).
 - Verify with `tools/camflow.py`: the move appears in `moves`, `scale_x` in range,
   `explained` >= 0.5; look at frames for any run flagged `at_boundary`.

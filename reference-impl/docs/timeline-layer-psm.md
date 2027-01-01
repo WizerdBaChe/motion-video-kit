@@ -123,8 +123,8 @@ films/<film_id>/
   film.timeline.json          author (human or AI); tl never writes it
   clips/<clip_id>.js          author: guided/free clip programs (classic scripts, §8.1.1)
   assets/                     author: everything the film uses (text tracked, media ignored)
-  voice/lines.json            author (TL-0: est_dur) / voice + voice --import (TL-1+); §4.4
-  voice/<line_id>-<key8>.wav  voice (TL-2) / voice --import (TL-1)
+  voice/lines.json            author (est_dur) / voice --import (TL-0) / voice (TL-2); §4.4
+  voice/<line_id>-imp<sha8>.wav  voice --import (TL-0); voice/<line_id>-<key8>.wav  voice (TL-2)
   state.json                  tl (state.py) only
   versions/<n>/               approve only; read-only after writing (§4.8)
   .tl.lock                    lock.py (byte lock; empty file, stays)
@@ -241,7 +241,7 @@ Top level: `meta` (required), `decisions` (optional, default `{}`), `assets` (op
 | §5 Music PV / MV | `music-video` | no | `music-bar` (TL-4) |
 | §0, §1 (no film type) | — | — | — |
 
-PSM decision: "product film" (design TV-9 "產品片") = slug ∈ {`intro-ad`, `hype-ad`, `product-tour`, `data-showreel`} OR any asset declares `claims_ref`. When the rules file is absent (arm mount, TL-INV-10) the slug is checked against the pattern `^[a-z0-9-]{1,40}$` only, and `validate.json` notes "film-type vocabulary unavailable: rules file not present". Lab case `purpose` values in `tools/taxonomy.json` are a different axis and are never accepted as film types (the same exclusion filmkit makes, filmkit PSM §4.5). A new film type in the skill reaches the timeline layer through the rules file with no timeline edit.
+PSM decision: "product film" (design TV-9 "產品片") = slug ∈ {`intro-ad`, `hype-ad`, `product-tour`, `data-showreel`} OR any asset declares `claims_ref`. One TV-9a row is narrower (2026-12-24): "no asset declares `portrays`" asks for a product's identity strings and applies to the four slugs only, so a film that declares `claims_ref` only for the numbers it says (a narrated explainer) is not asked for a product it does not have; every other TV-9a row and TV-20 follow the whole definition. When the rules file is absent (arm mount, TL-INV-10) the slug is checked against the pattern `^[a-z0-9-]{1,40}$` only, and `validate.json` notes "film-type vocabulary unavailable: rules file not present". Lab case `purpose` values in `tools/taxonomy.json` are a different axis and are never accepted as film types (the same exclusion filmkit makes, filmkit PSM §4.5). A new film type in the skill reaches the timeline layer through the rules file with no timeline edit.
 
 **Roles** (PSM decision, closes design §6.1 "opening／feature／chapter-card／end-card／…"): picture `role` ∈ {`opening`, `feature`, `chapter-card`, `end-card`, `interlude`}; overlay `role` = `overlay`; table A uses `transition` for a transition component's role. Only `feature` is checked by SEM-4. Adding a role value is additive (no `schema_version` bump); renaming or removing one bumps it.
 
@@ -249,21 +249,22 @@ PSM decision: "product film" (design TV-9 "產品片") = slug ∈ {`intro-ad`, `
 
 **Evidence tiers** (BR-7; parameter and component tiers): `unverified` < `user-viewed` = `measured` < `verified` (design §6.5 order; on the page: 未驗證／使用者看片／已量／已驗證).
 
-### 4.4 `voice/lines.json` (author-written in TL-0; tool-written from TL-1)
+### 4.4 `voice/lines.json` (author-written estimates; tool-written recordings)
 
 ```json
 {"schema_version": 1,
- "lines": {"L1": {"est_dur": 3.0}, "L2": {"est_dur": 2.0}}}
+ "lines": {"L1": {"state": "imported", "wav": "voice/L1-imp12bbce67.wav", "wav_nsha": "<64 hex>",
+                  "dur_s": 3.013708, "key": null, "words_nsha": "<64 hex>"},
+           "L2": {"est_dur": 2.0}}}
 ```
 
-TL-0 accepts only `est_dur` (number > 0, author-filled estimate). TL-1 (`voice --import`) and TL-2 (`voice`) add tool-written entries `{state, wav, wav_nsha, dur_s, key, transcript?}` (§8.1.3, §8.2); an entry with `est_dur` and `state` together is `spec_invalid`. The file is optional: a narrated film without it gets every line estimated by rate.
+An entry is one of two shapes. An author's estimate is `{est_dur}` (number > 0). A recording is written by `voice --import` (§8.1.3) as exactly `{state: "imported", wav, wav_nsha, dur_s, key: null, words_nsha}`; `words_nsha` is the sha256 of what the line had the voice say when it was imported (`say` when the line has one, else `text`; NFC, stripped). An entry with `est_dur` and `state` together, or any other shape, is `spec_invalid`. TL-2 (`voice`) adds its own states (§8.2). The file is optional: a narrated film without it gets every line estimated by rate.
 
 Duration source per line, first match (PSM decision; closes design §6.3 "手填或估算"):
 
-1. inside `versions/<n>/` (approved): `voice_lock.json` → `dur_s`, `estimated: false`;
-2. `voice/lines.json` entry with `state` ∈ {`checked`, `imported`} → `dur_s`, `estimated: false` (TL-1+);
-3. `voice/lines.json` entry with `est_dur` → `estimated: true`, `dur_source: "est_dur"`;
-4. otherwise the rate estimate → `estimated: true`, `dur_source: "rate"`: `est = max(0.8, n_han / 4.0 + n_other / 12.0)` rounded to 0.01 s, where `n_han` counts characters of Unicode script Han, Hiragana, Katakana or Bopomofo in `say` (else `text`) and `n_other` counts ASCII letters and digits. Constants live in `_tl/defaults.py` (provisional, model; only for the dashed preview).
+1. `voice/lines.json` entry with `state` = `imported` (`checked`: TL-2) → `dur_s`, `estimated: false`, `dur_source: "imported"`;
+2. `voice/lines.json` entry with `est_dur` → `estimated: true`, `dur_source: "est_dur"`;
+3. otherwise the rate estimate → `estimated: true`, `dur_source: "rate"`: `est = max(0.8, n_han / 4.0 + n_other / 12.0)` rounded to 0.01 s, where `n_han` counts characters of Unicode script Han, Hiragana, Katakana or Bopomofo in `say` (else `text`) and `n_other` counts ASCII letters and digits. Constants live in `_tl/defaults.py` (provisional, model; only for the dashed preview).
 
 `resolve` never writes `voice/`. `approve` refuses any `estimated: true` line (TV-18, design §6.3 last paragraph).
 
@@ -328,7 +329,8 @@ A row: `{"id": "TV-2#S2", "check": "TV-2", "stage": "timed", "bucket": "blocking
 - The **draft** is the working folder's version-in-progress. `draft` is `null` when the working inputs equal the latest version's copies (just after `approve`); the first command that sees different inputs creates `{n: last+1, parent: last, state: DRAFT}` (design §6.4 "任何修改 → 新版本 n+1 的 DRAFT").
 - Transitions implemented in TL-0 (design §6.4): `DRAFT → VALID` (static and timed both current with 0 blocking); `VALID → DRAFT` (inputs changed, or a later validate fails); `VALID → APPROVED` (as version n; draft → null); `DRAFT|VALID → ABANDONED` and `APPROVED → ABANDONED` (`tl.py mark --abandoned`). Refusals: `approve` on `DRAFT` → `not_current` (hint names the step); `approve` with TV-18 failures → `missing_required`, state stays `VALID`; `--by model` with an override → `missing_required` (TV-18). TL-1 adds `COMPILED`, TL-3 `RENDERED`/`REVIEWED`/`DELIVERED` and `mark --delivered|--watched`.
 - PSM decision (design §6.4 lists "放棄 → ABANDONED" but no command): `tl.py mark <film> (--abandoned [--version n]) --note "<words>"`; no `--version` = the draft. Terminal states never change (`illegal_transition`).
-- Version integrity (TL-INV-6): every command except `at` first runs `state.verify_versions(film)`: for each version listed, recompute every fingerprinted file of `versions/<n>/` against `approval.json`, and `approval.json`'s own nsha against `state.json.versions[].approval_nsha`. Any difference → `fingerprint_mismatch` naming the file; hint "restore versions/<n>/ from git, or mark the version abandoned". This is tamper evidence against accidents, not an adversary (both files are writable by the same user).
+- Version integrity (TL-INV-6): every command that works on the film state (all but `at`, `readback`, `index`) first runs `state.verify_versions(film)`: for each version listed and not abandoned, recompute every fingerprinted file of `versions/<n>/` against `approval.json`, and `approval.json`'s own nsha against `state.json.versions[].approval_nsha`. Any difference or missing file → `fingerprint_mismatch` naming the file; the hint says how to restore it (from git; a recording by copying it back) and gives the `mark --abandoned --version n` command, which reports the failure in its notes and runs. This is tamper evidence against accidents, not an adversary (both files are writable by the same user).
+- Recordings are the one exception (2026-12-24): the works repo ignores `*.wav` (size), so a recording absent from `versions/<n>/voice/` is not tampering. The command goes on, and its notes say that version `n` is NOT fully verified, how many recordings are absent and that they are restored by copying the recordings back; `at` and `readback` say the same. A version is never reported as verified while one is absent. A recording that is present and differs is a mismatch like any other file.
 - Crash recovery on start: a `versions/<n>.tmp/` folder → deleted with a note; a `versions/<n>/` folder not in `state.json` whose `approval.json` verifies → added as `APPROVED` with a note "approval recovered after interruption"; one that does not verify → `fingerprint_mismatch`.
 
 ### 4.8 `versions/<n>/` and `approval.json` (written by `approve` only; read-only afterwards)
@@ -339,7 +341,7 @@ versions/<n>/
   timeline.resolved.json    copy of the resolved file approve validated
   clips/<id>.js             copies of every guided/free clip program
   components/<family>/<name>.v<version>/   copies of every used component folder, `requires` closure included (Z-9)
-  voice_lock.json, voice/   TL-1+ (narrated films)
+  voice/                    copies of every imported recording (narrated films); git-ignored in works (§4.7)
   approval.json
 ```
 
@@ -456,7 +458,7 @@ Common flags on every sub-command: `--rules F` (default `<tools>/filmkit_rules.j
 | `at <film> <seconds> [--version n]` | TL-0 | read-only query (BR-11) |
 | `mark <film> --abandoned [--version n] --note "<words>"` | TL-0 (TL-3 adds `--delivered`, `--watched`) | state event |
 | `index [--check]` | TL-0 | rebuilds `components/INDEX.md`, `index.json` (+ evidence entries for selftest results); `--check` exits 1 when stale |
-| `voice <film> --import <dir>` | TL-1 | §8.1.3 |
+| `voice <film> --import <dir>` | TL-0 (brought forward from TL-1, 2026-12-24) | §8.1.3 |
 | `compile <film> [--version n] [--discard-edits] [--rebase]` | TL-1 | §8.1 |
 | `voice <film>` | TL-2 (SKELETON) | §8.2 |
 | `intent <film>`, `revise <film>` | TL-3 (SKELETON) | §8.3 |
@@ -491,7 +493,7 @@ Notes: <items joined by "; "> | none
 | `missing_required` | TV-18 | lists every missing item |
 | `fingerprint_mismatch` | version integrity (§4.7), TV-16 | names the file |
 | `edited_output` | TV-11 (TL-1) | "edit film.timeline.json or the clip program, not build/" |
-| `voice_mismatch` | TV-12 (TL-1/TL-2) | per line: heard text |
+| `voice_mismatch` | TV-12 (`resolve`: a recording that no longer matches its entry or its words; TL-2: heard text) | per line: why; "run tl.py voice --import again" |
 | `env` | ffprobe / Chromium / TTS / ASR missing | the missing program and how to check it |
 | `busy` | another tl process holds `<film>/.tl.lock` | "another tl command runs on this film" |
 | `illegal_transition` | a state event the table forbids (terminal state, unknown version) — PSM decision, design §6.4's "工具擋" cases not covered by the kinds above | names state and event |
@@ -603,8 +605,8 @@ def resolve(film: Path, timeline: dict, lines_src: LineDurations, *, order_seed:
 2. **Narration**: lines in array order. TV-1 (static) has already required that lines are grouped by `section` and that the sections appear in picture-array order. `t0(L_first) = lead`; for each next line: `gap = section_gap` if its `section` differs from the previous line's (the previous `gap_after` is ignored with a note), else `prev.gap_after` if set, else `line_gap`; `t0 = prev.t1 + gap`; `t1 = t0 + dur` (§4.4 source order).
 3. **Clips and overlays**: build the anchor graph — nodes `clip:<id>.start`, `clip:<id>.end` for picture and overlay clips; edges from every anchor a node's `at` or `dur` reads; lines and `film.end` (fixed) are constants. Kahn's algorithm; `order_seed` permutes the initial queue (TL-INV-2 control: two seeds → identical output). A cycle → TV-1 blocking listing the cycle's nodes in order (the static phase detects it from the parsed refs without any times). `start = value(at)`; `end` = `start + n` (number), `value(anchor) + offset` (end anchor), or `Lb.t1 + pad_after` (lines). All anchors read **pre-extension, pre-snap** values (step 7 runs last, Y-2).
 4. **sfx**: each `at` evaluated (may read clip or line anchors).
-5. **Snap** (to integer frames): `snapf(t) = floor(t·fps + 0.5 + 1e-9)` for every clip start/end → `t0_f`, `e_author_f` (PSM decision: half-up with an epsilon, so 5.05 s at 30 fps — `151.49999999999997` in binary — snaps to frame 152 on every machine; design §6.3 "round" fixed to one tie rule). `tdur_frames = floor(tdur·fps + 0.5 + 1e-9)`; `tdur > 0` with `tdur_frames == 0` → TV-2 blocking "transition shorter than one frame". Seconds are derived per §4 (`frames / fps`). Lines are not snapped.
-6. **Film length** (frames): `last_f = max(e_author_f over picture)`. `fit`: `n_frames = last_f + snapf(tail)`. `fixed`: `n_frames = round(duration_s · fps)` (whole by TV-1); `last_f > n_frames` → TV-19 blocking. `film_end_s = n_frames / fps`. `tail_hold = [last_f, n_frames]` (frames; seconds derived) when `n_frames > last_f`, else null (D-T19).
+5. **Snap** (to integer frames): `snapf(t) = floor(t·fps + 0.5 + 1e-9)` for every clip start/end → `t0_f`, `e_author_f` (PSM decision: half-up with an epsilon, so 5.05 s at 30 fps — `151.49999999999997` in binary — snaps to frame 152 on every machine; design §6.3 "round" fixed to one tie rule). `tdur_frames = floor(tdur·fps + 0.5 + 1e-9)`; `tdur > 0` with `tdur_frames == 0` → TV-2 blocking "transition shorter than one frame". Seconds are derived per §4 (`frames / fps`). Lines are not snapped. One end is corrected in step 6.
+6. **Film length** (frames): `last_f = max(e_author_f over picture)`. Exception, for measured narration only (2026-12-24): when the last picture clip's `e_raw` covers the `t1` of a line whose `dur_source` is `imported` and `snapf` would put `last_f / fps` below that `t1`, that clip's end is `ceil(e_raw·fps − 1e-9)` (its `e_author_f`, `d_author` and `last_f` follow), every overlay whose end is anchored to that clip's end with no offset takes the same frame, and a note records it. A recorded length is not a whole number of frames, and the tail mute would otherwise cut its last samples (TV-19); an estimated line keeps half-up. Then `fit`: `n_frames = last_f + snapf(tail)`. `fixed`: `n_frames = round(duration_s · fps)` (whole by TV-1); `last_f > n_frames` → TV-19 blocking. `film_end_s = n_frames / fps`. `tail_hold = [last_f, n_frames]` (frames; seconds derived) when `n_frames > last_f`, else null (D-T19).
 7. **Gap fill** (D-T22): for consecutive picture clips `k−1, k` (array order): if `e_f(k−1) < t0_f(k)`: `e_f(k−1) := t0_f(k)`, record `{clip, by_s, to_f, to}` in `extensions` (`by_s` = frame difference / fps, rounded to 6 decimals). Overlays are never extended (SEM-13). A first clip with `t0_f > 0` → `ground_preroll = [0, t0_f]`. Comparisons between snapped quantities are integer comparisons; comparisons that involve unsnapped values (SEM-4, TV-14, TV-19 lines) use a 1e-9 slack.
 8. Write `timeline.resolved.json` (§4.5).
 
@@ -614,14 +616,14 @@ def resolve(film: Path, timeline: dict, lines_src: LineDurations, *, order_seed:
 def run_timed(film: Path, resolved: Resolved, timeline: dict, rules: Rules, *, execute_clips: bool) -> ValidateResult
 ```
 
-`execute_clips` is False in TL-0 (TV-6, TV-9b rows are `undetermined`, `reason: "clip programs are not executed before TL-1"`). Rows per §7: TV-2, TV-4b, TV-6, TV-7, TV-9b, TV-10, TV-12 (TL-1), TV-14, TV-19.
+`execute_clips` is False in TL-0 (TV-6, TV-9b rows are `undetermined`, `reason: "clip programs are not executed before TL-1"`). Rows per §7: TV-2, TV-4b, TV-6, TV-7, TV-9b, TV-10, TV-12, TV-14, TV-19, TV-20.
 
 ### 6.9 `state`
 
 ```python
 def load_state(film: Path) -> State
 def current_inputs(film: Path, rules: Rules, index: Index) -> dict
-def verify_versions(film: Path, state: State) -> None          # raises FingerprintMismatch
+def verify_versions(film: Path, state: State, *, refuse: bool = True) -> list[str]  # notes; raises FingerprintMismatch (§4.7)
 def recover(film: Path, state: State) -> list[str]             # notes; §4.7 crash recovery
 def transition(state: State, event: str, **info) -> State       # raises IllegalTransition / NotCurrent
 def save_state(film: Path, state: State) -> None                # atomic
@@ -674,11 +676,11 @@ Stage `static` = `validate --static`; `timed` = `validate --timed`; `approve` = 
 | TV-6 | timed | TL-1 (TL-0: `undetermined`) | per text returned by `texts(lt)` sampled on every frame of the clip's `d_author` (the last picture clip also counts `tail_hold`, PSM decision for v4 report item 7): non-label: visible ≥ `n_han/cjk_cps + n_other/other_cps + base_s`; a clip with non-empty `headline` visible ≥ `headline_page_min_s`; label-type components: visible within `hold_range` | look (provisional) |
 | TV-7 | timed | TL-0 | `end_hold_declared = (film_end − e_last) + Σ` last clip's `declares.holds` intervals that end at `d_author` (within one frame) and are contiguous back from it; compare with `end_hold.range_s`, endpoints inclusive with a 1e-6 tolerance (all terms come from integer frames, §4); absent rule → `undetermined`. Same quantity filmkit FK-R-16 measures on the film (freeze at the end, filmkit `end_min_duration_s` 1.0 floor) | look (provisional) |
 | TV-8 | static | TL-0 | every `ground_exception` listed (info); missing/empty `why` → look; no static check of colours (X-9a: `ground_locked` in TL-3 measures the film) | look (provisional) |
-| TV-9a | static / approve | TL-0 | product films only (§4.3): a `headline`, `data` or narration `text` containing a digit (`[0-9０-９]` or a Han numeral run of length ≥ 2 adjacent to a unit/percent sign — PSM decision, the determinable part of "數字") without a Claim → row; a Claim whose asset lacks `claims_ref` → row; no asset declares `portrays` while the film is a product film → row "identity source not declared"; a well-formed Claim whose text is not found in its `claims_ref` file → row (id `TV-9a#<where>.source`), an unreadable source → `undetermined` (2026-10-14: a fabricated claim had passed `validate --static`). Feature words are not determinable and go to the page's claim column for a human (gate rule) | look at `validate`, blocking at `approve` |
+| TV-9a | static / approve | TL-0 | product films only (§4.3): a `headline`, `data` or narration `text` containing a digit (`[0-9０-９]` or a Han numeral run of length ≥ 2 adjacent to a unit/percent sign — PSM decision, the determinable part of "數字") without a Claim → row; a Claim whose asset lacks `claims_ref` → row; no asset declares `portrays` while `film_type` is `intro-ad`, `hype-ad`, `product-tour` or `data-showreel` (§4.3: not for a film that is a product film only by `claims_ref`) → row "identity source not declared"; a well-formed Claim whose text is not found in its `claims_ref` file → row (id `TV-9a#<where>.source`), an unreadable source → `undetermined` (2026-10-14: a fabricated claim had passed `validate --static`). Feature words are not determinable and go to the page's claim column for a human (gate rule) | look at `validate`, blocking at `approve` |
 | TV-9b | timed / approve | TL-1 (TL-0: `undetermined`) | same rule on every clip's `texts()` output (TG-19: what a Canvas clip does not report is invisible) | look at `validate`, blocking at `approve` |
 | TV-10 | timed | TL-0 | `free_s / Σ picture d` > `free_share_max`; absent key → `undetermined` | look (provisional) |
 | TV-11 | compile | TL-1 | `MANIFEST.json` content hash ≠ file → refuse before any write | blocking (fixed) |
-| TV-12 | timed / approve | TL-1 (`imported` counts as checked, marked 未回驗), TL-2 | every narration line `checked` or `imported` | blocking before approve (fixed) |
+| TV-12 | static / timed / `resolve` / approve | TL-0 (`imported`), TL-2 (`checked`) | every `imported` entry of `voice/lines.json`: its wav exists, hashes to `wav_nsha`, is a 48 kHz mono 16-bit PCM WAV of `dur_s`, and the line's words (`say`, else `text`; NFC, stripped) still hash to `words_nsha`; `resolve` refuses (`voice_mismatch`), `approve` lists it (`missing_required`) and hashes each copy again as it writes it. A line without a recording is TV-18's "duration is estimated" row | blocking (fixed) |
 | TV-13 | static | TL-1 | comment-free scan (§6.5 step 1) of clip programs and components for `Date`, `performance.now`, `Math.random` (unless `TL.random(seed)`), `setTimeout`, `setInterval`, `requestAnimationFrame`, `fetch`, `XMLHttpRequest`, `@keyframes`/`animation:`/`transition:` in injected CSS, `.to(` | look (provisional) |
 | TV-14 | timed | TL-0 | for a clip with `tdur > 0`: the last line whose `t0 < t0_clip`; if `t0_clip < that line's t1 − 1e-9` → look | look (provisional) |
 | TV-15 | static | TL-0 (fixtures) | guided `uses` ⊆ device candidates; a guided clip's written `transition_in.component` ∈ its transition candidates; non-literal `TL.component` reference (§6.5) → blocking; two guided clips whose `uses` conflict → look | blocking / look |
@@ -714,7 +716,7 @@ const card = TL.component("chapter-card.verb@1");
 
 **8.1.2 `FilmPage` runtime (`runtime/filmpage.js`, `build/index.html`)** — exposes `window.__setTime(t)` (synchronous; returns `undefined`) and `window.__ready` (a Promise resolved after fonts and images load), per filmkit's page contract (`render.py` help: "the HTML page (defines window.__setTime)"). At `t`: clear; `t < t0_first` → ground (`decisions.ground` or black); else the last picture clip with `t0 ≤ t`: inside its window → `drawTransition(u = (t − t0)/tdur, from = prev at min(t − t0_prev, d_prev), to = this at t − t0)`, else `draw(lt = min(t − t0, d))` (after `e_last`: `lt = d`, the tail hold); then overlays with `t0 ≤ t < e` in ascending `z`, `lt = t − t0`; then the caption component. An exception propagates (filmkit `page_runtime`, SG-5).
 
-**8.1.3 `voice --import <dir>` (D-T25, Y-8b)** — `<dir>/<line_id>.wav` per line (any local source); each converted with ffmpeg to 48 kHz mono PCM s16, leading/trailing silence trimmed (`silenceremove`, threshold −50 dB, PSM decision mirroring filmkit's silence floor), stored as `voice/<line_id>-imp<sha8>.wav` (`sha8` = first 8 hex of the source file's sha256); `voice/lines.json` entry `{state: "imported", wav, wav_nsha, dur_s, key: null}` (Z-9: `key` null, the content hash is the identity). `VoiceLock` (`versions/<n>/voice_lock.json`): `{line_id: {path, nsha, key, dur_s, state}}`; `approve` copies the wavs into `versions/<n>/voice/`. `imported` lines satisfy TV-12 and are marked 未回驗 on the page and in `approve` line 1.
+**8.1.3 `voice --import <dir>` (D-T25, Y-8b)** — `<dir>/<line_id>.wav` per line (any local source); only 48 kHz mono 16-bit PCM WAV is accepted and each file is stored byte for byte, with no conversion and no silence trimming (the voice tool already trims, and a copy identical to its source keeps one hash and one length; 2026-12-24, replaces the planned ffmpeg convert-and-trim), as `voice/<line_id>-imp<sha8>.wav` (`sha8` = first 8 hex of the source file's sha256); `voice/lines.json` entry per §4.4 (Z-9: `key` null, the content hash is the identity). Every file of `<dir>` is checked before anything is written; bytes after the `data` chunk that are not a well-formed chunk refuse the file (LIST, bext and other ordinary trailing chunks pass). A recording belongs to the words it was recorded from: changing them afterwards is a blocking TV-12 row until the line is imported again; importing again accepts the current words, and names the lines whose words changed while their wav did not. `approve` copies the wavs into `versions/<n>/voice/` and records each as `{id, path, nsha}` in `approval.json` `fingerprint.voice`; that list and the `lines.json` entries take the place of the planned separate lock file and unchecked-recording mark. No step listens to a recording: `words_nsha` records which words it was made for, not that they are what is said.
 
 **8.1.4 `film_plan.json` from the resolved version (bound to `tools/filmkit/film_plan.schema.json` and `_fk/spec.py PLAN_KEYS`)**
 
@@ -872,7 +874,7 @@ Controls (design §8.1 rows for TL-0, design §9 TL-0 list, plus the Z/X/Y items
 | TV-14 | S2 `at` 3.6 (before L1 ends at 4.0) with 0.3 s transition → `TV-14#S2` look (assert this row id only; the variant also trips TV-2 rows, not compared) | base (window starts at 5.066667, 1.066667 s after L1 ends) | TV-14, P-5 |
 | TV-5 | `glitch` family clip with `motion_intent: []` → blocking; a non-stock clip with `[]` → look | the glitch clip with one intent line | BR-6 |
 | TV-8 | `ground_exception` without `why` → look | with `why` → info only | X-9a |
-| TV-9a | product film headline "支援 3 種格式" without Claim → look at validate and blocking at approve; no asset with `portrays` → row; Claim text absent from the source → look, blocking at approve; unreadable source → undetermined | Claim present, `portrays` declared; a `narrated-explainer` without `claims_ref` assets → no TV-9a rows | BR-12, X-9b |
+| TV-9a | product film headline "支援 3 種格式" without Claim → look at validate and blocking at approve; no asset with `portrays` → row (each of the four product film types); Claim text absent from the source → look, blocking at approve; unreadable source → undetermined | Claim present, `portrays` declared; a `narrated-explainer` without `claims_ref` assets → no TV-9a rows; one with `claims_ref` and no `portrays` → no identity row, its number without a Claim still listed, `approve` not blocked for identity strings | BR-12, X-9b |
 | TV-3 table A (fixture library) | A2 `chapter-card.verb@9` → blocking + lists `@1`; A3 `energy` unset + non-`any` component → blocking; A5 incompatible + `source: model` → blocking; `hype`-only component in a `calm` film → blocking | A3 `energy` unset + `any` component → passes to A4–A6 and `when` is still judged; same component in a `lively` film; A4 `source: user` + `confirmed` → pass, listed in `pending_confirmation` | TV-3, X-15b |
 | TV-3 transitions (X-2) | `calm` film, locked clip `transition_in` with a `hype`-only transition → blocking | a compatible transition | X-2 |
 | TV-4a (fixture library) | `hold_s` 2.0 > max 1.5 → blocking; component `requires` a missing component → blocking; author writes a `clip_dur` param → blocking | in range; `requires` present | TV-4a, X-10 |
@@ -896,7 +898,8 @@ Controls (design §8.1 rows for TL-0, design §9 TL-0 list, plus the Z/X/Y items
 | exception inside one row evaluator | the row `undetermined` with the exception's last line; other rows still run; exit 3 | rerun after fixing |
 | exception elsewhere | `Failed: internal`; partial `.tmp` files under `build/.tl/` cleaned on the next start | attach `validate.json` / stderr to a bug note |
 | `approve` killed | §4.7 recovery | none |
-| versions folder edited | `fingerprint_mismatch` on every command but `at` | `git checkout -- films/<id>/versions/<n>`, or `mark --abandoned --version n` |
+| versions folder edited | `fingerprint_mismatch` on every command but `at`, `readback`, `index` and `mark` (§4.7) | `git checkout -- films/<id>/versions/<n>` (a recording: copy it back; git does not hold it), or `mark --abandoned --version n` |
+| recording absent from `versions/<n>/voice/` | commands go on; notes say the version is not fully verified | copy the recording back under the same name |
 | rules file unparsable | `spec_invalid` on every command | fix the JSON; INV-7 |
 | a milestone gate fails | branch not merged | main untouched |
 | TL-0 rules edit breaks filmkit selftests | do not merge; revert the `params.timeline` hunk | byte-identical restore |

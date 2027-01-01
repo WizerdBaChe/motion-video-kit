@@ -23,6 +23,7 @@ MESSAGES = {
     "tv1.tdur": "片段 {clip} 的轉場比片段本身長：{detail}",
     "tv1.film_id": "film_id 與資料夾名稱不同：{detail}",
     "tv1.lines_json": "voice/lines.json 問題：{detail}",
+    "tv12.wav": "{clip} 匯入的錄音與紀錄不符：{detail}。請重新執行 tl.py voice --import",
     # TV-2
     "tv2.order": "片段 {clip} 解析後的順序與檔案中的順序不同",
     "tv2.nonpositive": "片段 {clip} 解析後長度不大於 0",
@@ -75,10 +76,11 @@ MESSAGES = {
     "tv21.unknown_state": "{clip} 指到不存在的產品狀態 {detail}",
     "tv21.not_scalar": "產品狀態 {clip} 的事實 {detail} 不是單一值（字串、數字或是非）",
     "tv22.unplaced": "指定素材 {clip} 沒有被任何鏡頭用到，無法保證它會出現在畫面上",
-    "tv25.missing": "生成圖 {clip} 沒有在導演表寫 gen_route（單獨用的物件走 cutout-green，整個畫面走 native-ground）",
+    "tv25.missing": "生成圖 {clip} 沒有在導演表寫 gen_route（單獨用的物件走 cutout-green，整個畫面走 native-ground，要逐盞控制燈光的鎖定畫面走 light-layers）",
     "tv25.ground": "生成圖 {clip} 走 native-ground，但沒寫底色 ground（#rrggbb）",
     "tv25.mismatch": "生成圖 {clip} 導演表寫 {want}，生成紀錄寫 {got}，兩邊不一致",
     "tv25.unrecorded": "生成圖 {clip} 的生成紀錄沒有記 gen_route（該次設定沒寫路線）",
+    "tv25.layers": "生成圖 {clip} 走 light-layers，但沒寫它屬於哪一組（set）、是底圖／對照圖／關燈圖哪一張（role），或關燈圖沒寫關的是哪一盞（light）",
     # TV-23 / TV-24 (work-structure/1, shared library; detail = the library's own English row text)
     "tv23.row": "結構檔 structure.json 的檢查結果（{clip}）：{detail}",
     "tv23.long_form": "全片 {detail} 秒屬於長片，建議附結構檔 structure.json（選用，不附不擋）",

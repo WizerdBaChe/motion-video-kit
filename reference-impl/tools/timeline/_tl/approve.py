@@ -10,6 +10,7 @@ from pathlib import Path
 from . import brief as B
 from . import model as M
 from . import state as S
+from . import voice as VO
 from .common import (MissingRequired, NotCurrent, SpecInvalid, dumps, fault_point, posix, read_json,
                      replace_with_retry, rmtree_force)
 from .components import Index
@@ -54,6 +55,8 @@ def tv18(film: Path, obj: dict, resolved: dict, by: str, questions) -> list[str]
     for ln in resolved["lines"]:
         if ln["estimated"]:
             missing.append(f"{ln['id']} duration is estimated ({ln['dur_source']})")
+    for lid, why in VO.recording_problems(film, M.lines_json_obj(film), t["narration"])[0]:
+        missing.append(f"{lid}: {why}")
     for c in t["picture"] + t["overlay"]:
         if M.build_mode(obj) == "page":
             break  # meta.build page: built as one page after approve, no clip programs (user ruling 2026-11-29)
@@ -147,6 +150,18 @@ def approve(film: Path, *, by: str, note: str | None, questions: str | None, sta
         dst = tmp / "components" / e["path"]
         shutil.copytree(index.path_of(ref), dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         fp["components"].append({"ref": ref, "path": f"components/{e['path']}", "dir_nsha": folder_nsha(dst)})
+    entries = (M.lines_json_obj(film) or {}).get("lines") or {}
+    for ln in resolved["lines"]:
+        if ln["dur_source"] != "imported":
+            continue
+        e = entries[ln["id"]]
+        dst = tmp / e["wav"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(film / e["wav"], dst)
+        if file_nsha(dst) != e["wav_nsha"]:  # changed between the TV-18 read and this copy; recover() drops tmp
+            raise MissingRequired(f"{ln['id']}: {e['wav']} differs from wav_nsha (changed during approve)",
+                                  hint="run tl.py voice --import again, then validate")
+        fp["voice"].append({"id": ln["id"], "path": e["wav"], "nsha": e["wav_nsha"]})
     brief = None
     if B.brief_path(film).is_file():
         shutil.copyfile(B.brief_path(film), tmp / "brief.md")

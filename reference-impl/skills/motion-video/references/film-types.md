@@ -161,6 +161,8 @@ Layer-1 rules (`whole-film-rules.md`) apply on top.
   |dt| 0.05-0.23 s both arms), so the measuring step, not the card, carries the effect.
 - While a line is spoken something moves with it: draw what is said, assemble it, move it;
   stretch the entrance close to the whole line instead of popping it in 0.4 s and holding.
+  The opposite failure is late or slow: 「畫面一坨(因為出現時機不太對導致有等待一小段時間的畫面很空
+  或者東西跳很慢)」 (user, Q012 round 2, 2026-11-26).
 - Targets (T06, `tools/density.py` definitions): moving share >= 0.6; still runs p90 <= 2.2 s,
   max <= 4 s. Text holds still once shown; the picture moves, not the words. These are a floor
   for a NARRATED film, not a liveliness score (see the "lively" row below).
@@ -251,6 +253,13 @@ Layer-1 rules (`whole-film-rules.md`) apply on top.
   question -> original reply -> diagram, a version stamp on screen, a closing source line. A
   toolbox for "the source is visible", not a required look; the screenshot is pushed in
   until the quoted line is phone-readable (C38 itself fails that and is the negative case).
+- Playback-rate / time-span HUD (T22, C82/C83, r40 2026-12-16): a silent explainer of a
+  process too fast or too slow to see keeps one corner indicator of how picture time runs
+  (`200x SLOWER`, `FAST-FORWARD HOURS`, `REAL +0:29`, `PAUSED`) and changes its value on
+  each section start, so the indicator, not narration, tells time; show the on-screen rate
+  as real rate / factor when a speed is drawn. A toolbox, not a required look. In r40 the
+  pixel-art look came out only in the arms given this card (user viewing; low-res canvas,
+  smoothing off, scaled up), which n=3 cannot attribute to the card.
 
 ## §4 Profile / showreel reel (C19, C22 as sources) — measured only
 
@@ -345,8 +354,13 @@ Still-image devices (lab cards, Traditional Chinese). T12 and T13 are **measured
 - T16 lyric type family: pick one or two treatments for the whole film (giant type behind
   the character, vertical spread, slide-in with tracking collapse, shard assembly,
   per-glyph blur reveal, two-tier type, single-glyph cards, per-letter karaoke fill from
-  outline to solid (C65)); a list to choose from, not rules to perform. Never copy lyrics
-  into a card or a test input.
+  outline to solid (C65); text on an arc with a romanised line, one glyph jumped huge
+  mid-line, bracket-framed line, ringed glyph between vertical columns, hairline box with
+  a gold key line, stroboscopic glyph echoes (C84, 2026-12-17)); a list to choose from,
+  not rules to perform. C84's constant: one Mincho face, white and gold only, one key glyph
+  per line enlarged, 1px lines / thin rings / tiny serial labels as the only ornament,
+  inside one illustration window of a fixed music-player card. Never copy lyrics into a
+  card or a test input.
 - T21 supplied pose stills as cutout puppets (observed, C65 2026-11-29): character art is
   3-5 finished pose stills per character made outside the code (C65: image model, then
   vectorised, author's own account); code only moves the whole still (slide, scale, bob),

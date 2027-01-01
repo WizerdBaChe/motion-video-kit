@@ -753,6 +753,47 @@ def f1_read_wav_any(path):
 # ---- end F1
 
 
+def light_layer_controls():
+    """gen_route light-layers (user 2026-12-12): tools/edit/light_layers.py synthetic + end-to-end controls."""
+    import subprocess
+    r = subprocess.run([sys.executable, "-X", "utf8", str(Path(__file__).resolve().parent / "light_layers.py"), "--selftest"],
+                       capture_output=True, text=True, encoding="utf-8")
+    ok("LL light layers recover each light, refuse a shifted edit and a wrong role", r.returncode == 0,
+       (r.stdout or r.stderr).strip()[-300:])
+
+
+def colour_controls(film, td):
+    """One flat colour from an image and from two undeclared videos comes back the same, read by the tag the file carries."""
+    from _fk.probe import probe
+    from PIL import Image
+    want, srcs = (220, 30, 30), {}
+    Image.new("RGB", (1280, 720), want).save(td / "red.png")
+    srcs["c_img"] = td / "red.png"
+    for name, h, m in (("c_hd", 720, "bt709"), ("c_sd", 360, "bt601")):
+        srcs[name] = td / f"{name}.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-t", "1", "-r", "30", "-i", str(td / "red.png"), "-vf",
+                        f"scale=-2:{h}:out_color_matrix={m}:out_range=tv,format=yuv420p,setparams=colorspace=unknown",
+                        "-c:v", "libx264", str(srcs[name])], check=True)
+    tl = E.new("colour", 30)
+    for name, p in srcs.items():
+        A.register(film, p, name, "footage", {"origin": "selftest flat colour", "license": "own"})
+        E.add_clip(tl, film, name, 0, 15)
+    E.save(tl, film / "edit/colour.otio")
+    out = film / "build/colour.mp4"
+    R.render(film, film / "edit/colour.otio", out, size="1280x720", check=False)
+    tag = probe(out, time.monotonic() + 30).color
+    got = {}
+    for i, name in enumerate(srcs):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(i * 0.5 + 0.2), "-i", str(out), "-frames:v", "1", "-vf",
+                              "scale=in_color_matrix=bt709:in_range=tv,format=rgb24", "-f", "rawvideo", "-"],
+                             capture_output=True).stdout
+        mid = (360 * 1280 + 640) * 3
+        got[name] = tuple(raw[mid:mid + 3])
+    ok("P-CLR the file declares BT.709 and an image, an undeclared HD and an undeclared SD video keep their red",
+       tag == "bt709" and all(len(c) == 3 and max(abs(a - b) for a, b in zip(c, want)) <= 4 for c in got.values()),
+       f"tag {tag} {got}")
+
+
 def main():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         td = Path(td)
@@ -784,14 +825,22 @@ def main():
         ok("P-GR generated image records params.gen_route", A.load(film, "gi1")["params"].get("gen_route")
            == {"route": "cutout-green"})
         bad = []
-        for gr in ({"route": "sticker"}, {"route": "native-ground"}):
+        mock.generate(film, Request(asset_id="gi3", prompt="alley, near lamp off", kind="image", size="64x64", seed=5,
+                                    params={"gen_route": {"route": "light-layers", "set": "alley", "role": "off",
+                                                          "light": "near"}}))
+        ok("P-GR light-layers off edit with set/role/light is accepted (user 2026-12-12)",
+           A.load(film, "gi3")["params"]["gen_route"]["light"] == "near")
+        for gr in ({"route": "sticker"}, {"route": "native-ground"},
+                   {"route": "light-layers", "set": "alley", "role": "off"},
+                   {"route": "cutout-green", "set": "alley"}):
             try:
                 mock.generate(film, Request(asset_id="gi2", prompt="x", kind="image", size="64x64", seed=4,
                                             params={"gen_route": gr}))
                 bad.append(False)
             except ValueError:
                 bad.append(True)
-        ok("N-GR unknown route / native-ground without ground are refused before any file", all(bad)
+        ok("N-GR unknown route / native-ground without ground / light-layers off without light / set on a non-layer "
+           "route are refused before any file", len(bad) == 4 and all(bad)
            and not (film / "assets" / "gi2.provenance.json").exists(), str(bad))
         ok("N1b refused registration leaves no file", not (film / "assets/bad.mp4").exists())
 
@@ -814,6 +863,8 @@ def main():
         ok("P4 rendered plain EDL has exactly 135 frames", n == 135, f"{n} frames")
         ok("P4b filmkit check ran with no blocking row", rec["check"] and rec["check"]["exit"] == 0,
            json.dumps(rec["check"])[:300])
+
+        colour_controls(film, td)
 
         pp = A.prov_path(film, "g3")
         pp.rename(td / "g3.prov")
@@ -865,6 +916,7 @@ def main():
         block("F1", f1_controls, td)  # ---- F1 call
     block("F2", f2_controls)
     block("ComfyUI", comfy_controls)
+    block("LightLayers", light_layer_controls)
     bad =[n for n, c in RESULTS if not c]
     print(f"{len(RESULTS) - len(bad)}/{len(RESULTS)} controls hold" + (f"; failing: {bad}" if bad else ""))
     return 1 if bad else 0

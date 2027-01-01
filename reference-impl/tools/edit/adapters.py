@@ -12,6 +12,17 @@ from pathlib import Path
 from assets import register, load
 
 
+def gen_route_problem(gr):
+    """One home for the gen_route shape: tools/timeline/_tl/model.py (GEN_ROUTES, light-layers fields)."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "timeline"))
+    try:
+        from _tl.model import gen_route_problem as p
+    finally:
+        sys.path.pop(0)
+    return p(gr)
+
+
 @dataclass
 class Request:
     asset_id: str
@@ -39,11 +50,10 @@ class Adapter:
         film = Path(film)
         gr = req.params.get("gen_route")
         if gr is not None:   # run setting of the generation route (TV-25); the timeline asset must say the same
-            route = gr.get("route") if isinstance(gr, dict) else None
-            if route not in ("cutout-green", "native-ground"):
-                raise ValueError(f"gen_route {gr!r}: route must be cutout-green or native-ground")
-            if route == "native-ground" and not (isinstance(gr.get("ground"), str) and len(gr["ground"]) == 7
-                                                 and gr["ground"].startswith("#")):
+            prob = gen_route_problem(gr)
+            if prob:
+                raise ValueError(f"gen_route {gr!r}: {prob}")
+            if gr["route"] == "native-ground" and not gr.get("ground"):
                 raise ValueError("gen_route native-ground needs ground #rrggbb")
         inputs = [{"id": i, "file": load(film, i)["file"], "sha256": load(film, i)["sha256"]} for i in req.inputs]
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:

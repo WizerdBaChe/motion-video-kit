@@ -926,6 +926,151 @@ def first_rgb(png: Path) -> tuple:
     return tuple(p.stdout[:3])
 
 
+def rgb_as_bt709(video: Path) -> tuple:
+    """First pixel of a video as a player shows it that reads the file as BT.709 limited range."""
+    p = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-frames:v", "1", "-vf",
+                        "scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24", "-f", "rawvideo", "-"],
+                       capture_output=True)
+    return tuple(p.stdout[:3])
+
+
+ORANGE = (0xF0, 0x8A, 0x2B)
+
+
+@control("FK-COLOR-1", "a rendered file declares BT.709 and shows the page's colour when read as BT.709 (within 2 of 255); "
+                       "the same frame encoded without `color` is off and untagged, and verify_partial refuses it")
+def c_color():
+    from _fk.probe import probe
+    from _fk.types import ExpectedSpec
+    from _fk.verify import verify_partial
+    d = fresh("color709")
+    write_page(d, js="window.__setTime=function(t){document.documentElement.style.background='#f08a2b';};")
+    r = run_tool("render.py", [d / "index.html", "-o", d / "final.mp4", "--size", "160x90", "--fps", "10",
+                               "--duration", "0.3", "--keep-frames"])
+    ok = r.code != 1 and (d / "final.mp4").is_file()
+    tag = probe(d / "final.mp4", time.monotonic() + 60).color if ok else "no file"
+    got = rgb_as_bt709(d / "final.mp4") if ok else ()
+    off = max((abs(x - y) for x, y in zip(got, ORANGE)), default=255)
+    old = d / "old.mp4"
+    args = fkprofile.resolve_profile(FIXTURE_B, 10, False, "fixture-b")
+    ff("-framerate", "10", "-i", d / ".filmkit" / "frames" / "%06d.png", *args.video_args, *args.container_args, old)
+    old_facts = probe(old, time.monotonic() + 60)
+    old_off = max(abs(x - y) for x, y in zip(rgb_as_bt709(old), ORANGE))
+    try:
+        verify_partial(old, ExpectedSpec(None, old_facts.n_frames, 160, 90, 10, False, None),
+                       fkprofile.get_profile("lab-round"))
+        refused = ""
+    except common.VerifyError as e:
+        refused = str(e)
+    return [neg(ok and tag == "bt709" and off <= 2, f"{r}; tag {tag}; {got} for {ORANGE}, off by {off}"),
+            pos(old_facts.color is None and old_off > 6, f"no `color` in the profile: tag {old_facts.color}, off by {old_off}"),
+            pos("color=None" in refused, f"verify_partial on that file: {refused[:160] or 'accepted'}")]
+
+
+REV_JS = ("window.__setTime=function(t){document.getElementById('b').style.left=((t*17)%140)+'px';"
+          "document.getElementById('w').textContent=(t>=4.2&&t<4.8)?'@@':'same';};")
+
+
+@control("FK-REV-1", "--revise: the frames equal a serial render's; an edit redraws only its chunks and is named in "
+                     "render.json; a new sound draws nothing; a damaged chunk or a page error never ships an old picture")
+def c_revise():
+    d, ds = fresh("rev"), fresh("rev_serial")
+    args = ["--size", "160x90", "--fps", "10", "--duration", "12"]
+    body = '<div id="w" style="position:absolute;left:10px;top:60px;font:20px Arial"></div>'
+
+    def go(folder, text, *extra):
+        write_page(folder, body, js=REV_JS.replace("@@", text))
+        r = run_tool("render.py", [folder / "index.html", "-o", folder / "final.mp4", *args, *extra])
+        return r, rec_of(folder)
+    lane = ("--revise", "--jobs", "3")
+    serial, ser = go(ds, "one")
+    first, r1 = go(d, "one", *lane)
+    index = d / ".filmkit" / "chunks" / "index.json"
+    chunks1 = [c["sha256"] for c in json.loads(index.read_text(encoding="utf-8"))["chunks"]]
+    mk_wav(d / "a.wav", dur=12)
+    sound, r2 = go(d, "one", "--audio", d / "a.wav", *lane)
+    edit, r3 = go(d, "two", "--audio", d / "a.wav", *lane)
+    chunks3 = [c["sha256"] for c in json.loads(index.read_text(encoding="utf-8"))["chunks"]]
+    _, ser2 = go(ds, "two")
+    v1, v2, v3 = r1["revise"], r2["revise"], r3["revise"]
+    bad_js = REV_JS.replace("@@", "two").replace("function(t){", "function(t){if(t>7)throw new Error('boom');", 1)
+    write_page(d, body, js=bad_js)
+    was = (d / "final.mp4").read_bytes()
+    broken = run_tool("render.py", [d / "index.html", "-o", d / "final.mp4", *args, *lane])
+    kept = (d / "final.mp4").read_bytes() == was
+    c0 = next((d / ".filmkit" / "chunks").glob("chunk-00000-*.mp4"))
+    c0.write_bytes(c0.read_bytes()[:-50])
+    damaged, r4 = go(d, "two", *lane)
+    return [neg(serial.code == first.code == 0 and ser["frames"]["sha256"] == r1["frames"]["sha256"] and v1["first"],
+                f"first --revise render: {first}; frames equal to the serial render's"),
+            neg(sound.code == 0 and v2["drawn_chunks"] == 0 and v2["changed"] == [] and r2["last_success"]["output"]["sha256"]
+                != r1["last_success"]["output"]["sha256"], f"new sound only: {sound}; {v2['drawn_chunks']} chunks drawn"),
+            pos(edit.code == 0 and v3["changed"] == [[4.2, 4.8]] and v3["drawn_chunks"] == 3
+                and r3["frames"]["sha256"] == ser2["frames"]["sha256"] and chunks3[4:] == chunks1[4:] and chunks3[2] != chunks1[2],
+                f"edit at 4.2-4.8 s: changed {v3['changed']}, {v3['drawn_chunks']} of {v3['chunks']} chunks drawn; equal to a serial render"),
+            pos(broken.code == 1 and "page_runtime" in broken.first and kept, f"page error at 7 s: {broken}; the last film is untouched"),
+            pos(damaged.code == 0 and r4["revise"]["drawn_chunks"] == 6, f"chunk 0 cut short: {r4['revise']['drawn_chunks']} of 6 drawn")]
+
+
+@control("FK-REV-2", "pagescan --jobs reads what one process reads: the same listed rows on a page with defects and on a clean one")
+def c_revise_scan():
+    d = fresh("rev_scan")
+    out = []
+    for name, js, fam, wrap in (("pos", QF_POS_JS, "'NoSuchFaceQF', serif", pos), ("neg", QF_NEG_JS, "Arial", neg)):
+        pg = write_page(d, QF_BODY.replace("{fam}", fam), js=js, name=f"{name}.html")
+        n = []
+        for jobs in ("1", "4"):
+            r = run_tool("pagescan.py", [pg, "--duration", "5", "--size", "320x240", "--jobs", jobs, "--out-prefix", d / f"{name}{jobs}"])
+            rows = json.loads((d / f"{name}{jobs}.pagescan.json").read_text(encoding="utf-8"))["rows"] if r.code in (0, 3) else {}
+            n.append({k: len(v.get("listed", [])) for k, v in rows.items()})
+        out.append(wrap(n[0] and n[0] == n[1] and (sum(n[0].values()) > 0) == (name == "pos"), f"{name}: 1 process {n[0]}, 4 processes {n[1]}"))
+    return out
+
+
+@control("FK-REV-3", "--revise after a render without it compares with nothing; a page error on a long film exits; canvas text on "
+                     "any frame is read; a moved stretch is not new, a scene blanked to a held frame is")
+def c_revise_edges():
+    from _fk import revise
+    d = fresh("rev_edges")
+    body = '<div id="w" style="position:absolute;left:10px;top:60px;font:20px Arial"></div>'
+    args = ["--size", "160x90", "--fps", "10", "--duration", "6"]
+    lane = ("--revise", "--jobs", "2")
+    recs = []
+    for text, extra in (("one", lane), ("two", ()), ("one", lane)):
+        write_page(d, body, js=REV_JS.replace("@@", text))
+        run_tool("render.py", [d / "index.html", "-o", d / "final.mp4", *args, *extra])
+        recs.append(rec_of(d))
+    v = recs[2]["revise"]
+    dq = fresh("rev_exit")
+    write_page(dq, body, js="window.__setTime=function(t){if(t>0.05&&t<0.2)throw new Error('boom');};")
+    t0 = time.time()
+    try:
+        long = run_tool("render.py", [dq / "index.html", "-o", dq / "final.mp4", "--size", "160x90", "--fps", "60", "--duration", "400",
+                                      *lane], timeout=90)
+        ended = long.code == 1 and "page_runtime" in long.first
+    except subprocess.TimeoutExpired:
+        long, ended = "did not exit in 90 s", False
+    took = time.time() - t0
+    ok_font = "700 14px GlyphFx"
+    hits = []
+    for extra in ((), lane):
+        g = fresh("rev_glyph" + str(len(extra)))
+        make_subset_font(g / "fonts" / "sub.woff2", GLYPH_SUBSET_TEXT)
+        canvas_glyph_page(g, "sub.woff2", [(0, 99, ok_font, GLYPH_PAGE_TEXT), (0.35, 0.65, ok_font, GLYPH_MISSING_TEXT)])
+        run_tool("render.py", [g / "index.html", "-o", g / "final.mp4", "--size", "160x90", "--fps", "10", "--duration", "4", *extra])
+        hits.append([(h["source"], h["chars"]) for h in rec_of(g)["load_report"]["glyph_fallback"]["hits"]])
+    old = [f"p{i}" for i in range(100)]
+    shift = old[:40] + [f"n{i}" for i in range(10)] + old[40:]
+    blank = old[:40] + ["p3"] * 30 + old[70:]
+    return [pos(v["first"] and v["changed"] is None and v["drawn_chunks"] == v["chunks"], f"a plain render in between: {v['drawn_chunks']} of "
+                f"{v['chunks']} drawn, compared with nothing"),
+            pos(ended, f"page error with 200 chunks waiting: {long}; {took:.0f} s"),
+            pos(hits[0] and hits[0] == hits[1], f"canvas glyphs seen at 0.35-0.65 s only: serial {hits[0]}, --revise {hits[1]}"),
+            neg(set(range(50, 110)) <= revise.moved(old, shift) and not revise.moved(old, shift) & set(range(40, 50)),
+                "60 frames shifted by 10 -> moved; the 10 inserted ones -> new"),
+            pos(not revise.moved(old, blank) & set(range(40, 70)), "30 frames blanked to a frame used elsewhere -> new")]
+
+
 WIN_JS = "window.__setTime=function(t){document.documentElement.style.background=t>=5?'#0000ff':'#ff0000';};"
 
 
@@ -3948,7 +4093,7 @@ def c_inv15():
 # "--target" (M3): the loudness target name in --rules, FK-R-17; transform.py normalize has its own list (PSM 5.1 names none)
 RENDER_FLAGS_51 = ["-o", "--duration", "--size", "--fps", "--audio", "--audio-expected", "--plan", "--profile", "--rules",
                    "--film-type", "--target", "--timeout", "--ready-timeout", "--check-timeout", "--keep-frames", "--start",
-                   "--gpu", "--no-pagescan", "--json"]
+                   "--gpu", "--revise", "--jobs", "--no-pagescan", "--json"]
 # "--no-pagescan" (2026-12-08): opt-out of the default page scan after the check (user ruling: scan every render)
 CHECK_FLAGS_51 = ["--duration", "--size", "--fps", "--profile", "--audio-expected", "--plan", "--plan-exemptions-only",
                   "--render-record", "--mounted-kit-hash", "--out-prefix", "--rules", "--film-type", "--target",
@@ -4095,6 +4240,20 @@ def c_qf_page():
     m = {k: len(v.get("listed", [])) for k, v in N.items()}
     return [pos(n["QF-1c"] >= 1 and n["QF-2"] >= 1 and n["QF-6"] >= 1 and n["QF-3"] >= 1, f"positive page listed {n}"),
             neg(m["QF-1c"] == 0 and m["QF-2"] == 0 and m["QF-6"] == 0 and m["QF-3"] == 0, f"negative page listed {m}")]
+
+
+@control("QF-CANVAS", "a page that is all canvas prints `undetermined` for the text rows on the terminal, not 0 / "
+                      "the same page without the canvas prints counts")
+def c_qf_canvas():
+    d = fresh("qf_canvas")
+    js = "window.__setTime=function(t){};"
+    pp = write_page(d, '<canvas style="position:absolute;left:0;top:0;width:320px;height:240px"></canvas>', js=js,
+                    name="pos.html")
+    np_ = write_page(d, '<div style="font:24px Arial">Text</div>', js=js, name="neg.html")
+    rp, rn = (run_tool("pagescan.py", [str(p), "--duration", "1", "--size", "320x240", "--out-prefix",
+                                       str(d / p.stem)]) for p in (pp, np_))
+    return [pos(rp.code == 3 and "QF-1=undetermined" in rp.first and "QF-9=undetermined" in rp.first, rp.first),
+            neg(rn.code == 0 and "QF-1=0" in rn.first and "undetermined" not in rn.first, rn.first)]
 
 
 QF_BOB_POS_JS = """window.__setTime=function(t){

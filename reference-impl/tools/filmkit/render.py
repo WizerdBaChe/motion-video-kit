@@ -25,7 +25,7 @@ import time
 from fractions import Fraction
 from importlib import metadata
 
-from _fk import guard, kinds
+from _fk import guard, kinds, revise
 from _fk.capture import PlaywrightBackend
 from _fk.checkrun import CheckArgs, check_run, fallback_rows, output_names
 from _fk.common import (FK_DIR, EnvError, FilmkitError, FkArgParser, PageRuntime, RecordWriteError, SpecInvalid,
@@ -80,6 +80,10 @@ def build_parser():
                    help="render a window: frame i shows page time S + i/fps (S >= 0; no --audio; review windows)")
     p.add_argument("--gpu", action="store_true",
                    help="capture on the hardware GPU (high-performance adapter); the renderer is recorded in render.json")
+    p.add_argument("--revise", nargs="?", const="probe", choices=["probe", "full"],
+                   help="the revision lane: draw in parallel and only the 2 s chunks that changed since the last --revise "
+                        "render of this page (found by drawing every 5th frame again); full = draw every frame")
+    p.add_argument("--jobs", type=int, metavar="N", help="--revise: capture processes (default: by processors and free memory)")
     p.add_argument("--no-pagescan", action="store_true",
                    help="skip the page scan (QF rows) that runs after the check by default; the Look line says so")
     p.add_argument("--json", action="store_true", help="print one JSON document instead of five lines")
@@ -188,6 +192,10 @@ class RenderJob:
                     raise SpecInvalid(f"rules file unusable: {last_line(e)}", hint="give the path of a readable rules JSON")
             if a.start_s < 0:
                 raise SpecInvalid(f"--start {float(a.start_s):g} is negative", hint="give --start S >= 0")
+            if a.jobs is not None and (a.revise is None or not 1 <= a.jobs <= 64):
+                raise SpecInvalid(f"--jobs {a.jobs} needs --revise and a number 1-64", hint="add --revise, or drop --jobs")
+            if a.revise is not None and a.keep_frames:
+                raise SpecInvalid("--revise given together with --keep-frames", hint="drop one of the two flags")
             if a.start_s > 0 and a.audio is not None:
                 raise SpecInvalid("--start given together with --audio",
                                   hint="a window render is silent; drop --audio (review windows are read as frames)")
@@ -278,8 +286,13 @@ class RenderJob:
             # ---- CAPTURING
             rec.event(RunEvent("CAPTURING", ""))
             t0 = time.monotonic()
-            encoder = open_encoder(pargs, spec.width, spec.height, spec.fps, video_partial)
             n = spec.n_frames
+            lane = None
+            if a.revise is not None:
+                lane = self._lane(spec, pargs, page_dir, backend, run_id, n, ready_timeout,
+                                  ((dec.previous or {}).get("last_success") or {}).get("run_id"))
+            else:
+                encoder = open_encoder(pargs, spec.width, spec.height, spec.fps, video_partial)
             mid, last = n // 2, n - 1
             frames_t, frames_sha, live = [], [], []
             fams: dict[str, object] = {}
@@ -292,7 +305,23 @@ class RenderJob:
                 for fc in backend.sample_font_families(f"{float(t):.3f}"):
                     fams[fc.family] = fc
             self.steps.append((f"capture {n}", False))
-            for i in range(n):
+            if lane is not None:
+                def tick(done, total):
+                    self._honour_signal(f"after {done} of {total} chunks")
+                    if time.monotonic() > deadline:
+                        raise Timeout(f"render exceeded --timeout {timeout_s:g} s after {done} of {total} chunks", timeout_s=timeout_s)
+                lane.capture(tick)
+                for i in sorted({0, mid, last, *range(0, n, spec.fps)}):
+                    self._honour_signal(f"at font sample {i}")
+                    t = a.start_s + Fraction(i, spec.fps)
+                    backend.seek(t)
+                    if i in (0, mid, last):
+                        sample(t)
+                    backend.sample_glyph_fallback(f"{float(t):.3f}")
+                backend.check_errors("font samples")
+                frames_t = [str(a.start_s + Fraction(i, spec.fps)) for i in range(n)]
+                frames_sha, live = lane.sha, lane.live
+            for i in range(n) if lane is None else ():
                 self._honour_signal(f"at frame {i}")
                 if time.monotonic() > deadline:
                     raise Timeout(f"render exceeded --timeout {timeout_s:g} s at frame {i}", timeout_s=timeout_s)
@@ -322,8 +351,9 @@ class RenderJob:
                 if every and (i + 1) % every == 0 and i + 1 < n:
                     el = time.monotonic() - t0
                     rec.progress(i + 1, el / (i + 1) * (n - i - 1))
-            fault_point("before_close_stdin", ffmpeg_pid=encoder.pid, run_id=run_id)
-            encoder.close_stdin()
+            if encoder is not None:
+                fault_point("before_close_stdin", ffmpeg_pid=encoder.pid, run_id=run_id)
+                encoder.close_stdin()
             # ---- re-seek sample (FK-R-12): a few frames visited again in a shuffled order while ffmpeg finishes;
             # a page whose frame depends on the order of seeks gives a different hash the second time
             resample: list[dict] = []
@@ -342,7 +372,24 @@ class RenderJob:
                     backend.check_errors(f"re-seek of frame {i}")
                     resample.append({"i": i, "match": sha256_bytes(again) == frames_sha[i]})
             rec.set_timing("resample", time.monotonic() - t0r)
-            encoder.wait(max(1.0, deadline - time.monotonic()))
+            if lane is not None:
+                stale = [x["i"] for x in resample if not x["match"] and lane.reused(x["i"])]
+                if stale:       # the probe missed a change: the re-seek sample caught it, so nothing is reused
+                    self.notes.append(f"reused frame {stale[0]} is not what the page draws now; every frame was drawn again")
+                    lane.redraw_all(tick)
+                    for x in resample:
+                        backend.seek(a.start_s + Fraction(x["i"], spec.fps))
+                        x["match"] = sha256_bytes(backend.snapshot()) == lane.sha[x["i"]]
+                for d in lane.canvas_text():
+                    backend.add_canvas_text(d)
+                lane.join(video_partial, pargs.container_args, deadline - time.monotonic())
+                rec.rec["revise"] = lane.facts()
+                # a file loaded only by frames nobody drew this time is still an input of the film
+                report.local_files += [f for f in {**lane.first_hashes, **(lane.inputs if lane.same_inputs else {})}
+                                       if f not in report.local_files]
+                report.console += [x for x in lane.console if x not in report.console]
+            else:
+                encoder.wait(max(1.0, deadline - time.monotonic()))
             self.steps[-1] = (f"capture {n}", True)
             cap_s = time.monotonic() - t0
             rec.set_timing("capture", cap_s)
@@ -356,7 +403,7 @@ class RenderJob:
             inputs, inputs_sha = guard.input_hashes(page_dir, a.page, report, audio)
             changed = sha256_file(a.page) != page_sha0 or (audio is not None and sha256_file(audio) != audio_sha0)
             for it in inputs:
-                first = backend.first_hashes.get(it["path"])
+                first = backend.first_hashes.get(it["path"]) or (lane.first_hashes.get(it["path"]) if lane else None)
                 if first is not None and first != it["sha256"]:
                     changed = True
             if changed:
@@ -390,7 +437,18 @@ class RenderJob:
                 raise Timeout(f"render exceeded --timeout {timeout_s:g} s before publishing", timeout_s=timeout_s)
             self.critical = True     # publish steps 1-3 run to completion; a signal is honoured after them
             fault_point("before_set_pending")
+            if lane is not None and out_path.is_file():     # the version this one is compared with in review
+                shutil.copyfile(out_path, fk / f"previous-{out_path.name}")
             publish(publish_partial, out_path, rec, retry)
+            if lane is not None:
+                lane.inputs = {**{p: h for p, h in lane.inputs.items() if len(lane.drawn) < len(lane.chunks)},
+                               **{it["path"]: it["sha256"] for it in inputs if it["path"] != rec.rec["audio"]}}
+                try:
+                    if changed:
+                        raise RuntimeError("inputs changed while rendering")
+                    lane.commit(run_id)
+                except Exception as e:      # the film is out; only the next revision loses its comparison
+                    self.notes.append(f"chunks not kept for the next revision: {last_line(e)}")
             self.critical = False
             self.steps[-1] = ("verify", True)
             rec.set_timing("verify", time.monotonic() - t0)
@@ -419,6 +477,24 @@ class RenderJob:
             self._mark_failed_step("internal")
             return self.failed(rec, "internal", last_line(e), None, previous_kept)
         return self._after_publish(rec, spec, prof, page_dir, out_path, check_timeout)
+
+    def _lane(self, spec, pargs, page_dir: Path, backend, run_id: str, n: int, ready_s: float,
+              last_run: str | None) -> revise.Lane:
+        a = self.a
+        enc = type(pargs)(pargs.name, pargs.video_args + revise.ENC_THREADS, pargs.audio_args, pargs.container_args)
+        sid = revise.settings_hash(size=[spec.width, spec.height], fps=spec.fps, start=str(a.start_s), gpu=a.gpu,
+                                   video=list(enc.video_args), chunk=revise.CHUNK_S, kit=kit_hash(),
+                                   chromium=backend.chromium_version, page=a.page.name)
+        folder = page_dir / FK_DIR / "chunks"
+        folder.mkdir(parents=True, exist_ok=True)
+        old = revise.load_index(folder, sid, last_run) or {"inputs": {}}
+        # what the last render loaded plus what this page has loaded so far: a file either side lacks is a difference
+        now = {p: sha256_file(page_dir / p) for p in {*old["inputs"], *backend.report.local_files} if (page_dir / p).is_file()}
+        cfg = {"run_id": run_id, "gpu": a.gpu, "page": str(a.page.resolve()), "w": spec.width, "h": spec.height, "fps": spec.fps,
+               "start": str(a.start_s), "ready_s": ready_s, "pargs": enc, "dir": str(folder)}
+        return revise.Lane(folder=folder, settings_id=sid, n=n, fps=spec.fps, start=a.start_s,
+                           jobs=a.jobs or revise.default_jobs(), full=a.revise == "full", cfg=cfg, inputs=now,
+                           seed=int(run_id[-4:], 16), last_run=last_run)
 
     def _mark_failed_step(self, kind: str) -> None:
         if self.steps and not self.steps[-1][1]:
@@ -509,8 +585,16 @@ class RenderJob:
                "--out-prefix", str(prefix), "--json"]
         if start > 0:
             cmd += ["--t0", f"{start:g}", "--t1", f"{end:g}"]
+        if a.gpu:
+            cmd += ["--gpu"]   # the scan seeks every frame: on a WebGL page it must use the render's adapter
         if a.plan:
             cmd += ["--plan", str(a.plan)]
+        if a.revise:
+            cmd += ["--jobs", str(a.jobs or revise.default_jobs()), "--run-id", str(rec.rec["run_id"])]
+            rv = rec.rec.get("revise") or {}
+            if rv.get("mode") == "probe" and not rv.get("first"):
+                k0 = round(start * spec.fps)
+                cmd += ["--keep-run", str(rv["against_run"]), "--changed", ",".join(f"{k0 + x}-{k0 + y}" for x, y in rv["drawn_frames"])]
         if a.rules:
             cmd += ["--rules", str(a.rules)]
         md = f"{self._display_dir()}{prefix.name}.pagescan.md"
@@ -571,7 +655,7 @@ def main(argv=None) -> int:
                           rules=Path(ns.rules) if ns.rules else None, film_type=ns.film_type, timeout_s=ns.timeout,
                           ready_timeout_s=ns.ready_timeout, check_timeout_s=ns.check_timeout,
                           keep_frames=ns.keep_frames, json_out=ns.json, argv=tuple(["render.py"] + argv),
-                          target=ns.target, start_s=Fraction(str(ns.start)), gpu=ns.gpu,
+                          target=ns.target, start_s=Fraction(str(ns.start)), gpu=ns.gpu, revise=ns.revise, jobs=ns.jobs,
                           pagescan=not ns.no_pagescan)
     except FilmkitError as e:
         msg, h = kinds.render(e.kind, e.message, e.hint)

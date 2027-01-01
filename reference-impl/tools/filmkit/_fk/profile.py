@@ -20,9 +20,25 @@ def get_profile(name: str, kit_dir: Path = KIT_DIR) -> dict:
     return profiles[name]
 
 
+# The page is sRGB. ffmpeg's own RGB -> YUV step uses the BT.601 matrix and writes no tag, while a player reads an
+# untagged HD file as BT.709, so every saturated colour shifts. Convert with the matrix the file then declares.
+COLOR_VF = {"bt709": "scale=out_color_matrix=bt709:out_range=tv,format={pix},"
+                     "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"}
+
+
+def color_args(video: dict) -> list[str]:
+    color = video.get("color")
+    if color is None:
+        return []
+    if color not in COLOR_VF:
+        raise SpecInvalid(f"unknown profile color: {color}", hint=f"use one of: {', '.join(sorted(COLOR_VF))}")
+    return ["-vf", COLOR_VF[color].format(pix=video["pix_fmt"])]
+
+
 def resolve_profile(profile: dict, fps: int, has_audio: bool, name: str = "") -> ProfileArgs:
     v = profile["video"]
-    video = ["-c:v", v["codec"], "-crf", str(v["crf"]), "-preset", v["preset"], "-pix_fmt", v["pix_fmt"]]
+    video = ["-c:v", v["codec"], "-crf", str(v["crf"]), "-preset", v["preset"], "-pix_fmt", v["pix_fmt"],
+             *color_args(v)]
     audio: list[str] = []
     if has_audio:
         a = profile["audio"]

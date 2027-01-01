@@ -1,6 +1,6 @@
 {
   "schema": "review-checklists/1",
-  "about": "Reading aids copied into a new findings skeleton by `review.py new`; never refuse a round. A list applies when its gate matches and the film's decisions.film_type.value is in film_types (\"*\" = every film). When the film has no film_type yet (markdown storyboard, or the decision missing) a restricted list is still copied with applies = \"unknown-film-type\" so the reviewer decides. Answers are ordinary findings (POLISH unless a fail item or defect backs them, INV-R4). Sources: emotion gap and continuity = <survey-batch>/提案單_導演表故事型片欄位_20261207.md option 1 (adopted by the main session 2026-12-07, the session summary §6b); feedback layers = 提案單_事件回饋疊層檢查表_20261207.md option A (same adoption).",
+  "about": "Reading aids copied into a new findings skeleton by `review.py new`; never refuse a round. A list applies when its gate matches and the film's decisions.film_type.value is in film_types (\"*\" = every film). When the film has no film_type yet (markdown storyboard, or the decision missing) a restricted list is still copied with applies = \"unknown-film-type\" so the reviewer decides. Answers are ordinary findings (POLISH unless a fail item or defect backs them, INV-R4). Sources: emotion gap and continuity = <survey-batch>/提案單_導演表故事型片欄位_20261207.md option 1 (adopted by the main session 2026-12-07, the session summary §6b); feedback layers = 提案單_事件回饋疊層檢查表_20261207.md option A (same adoption); recurring object = docs/提案單_分鏡評估題組與分析影片共用_20261227.md, cut to one question (user ruling 2026-12-27).",
   "story_film_types": ["music-video", "mad", "animation", "story", "short-film", "drama"],
   "lists": [
     {
@@ -27,6 +27,15 @@
         {"id": "CONT-4", "q": "光向與時段：同一場的主光方向、白天黑夜有沒有在換鏡後跳掉？"},
         {"id": "CONT-5", "q": "服裝、髮型、手持物：同一場內有沒有出現、消失或換手？"},
         {"id": "CONT-6", "q": "物體狀態：被打破、打開、點亮、移動過的東西，在後面的段落是否維持那個狀態？"}
+      ]
+    },
+    {
+      "id": "G0-OBJ",
+      "gate": ["G0"],
+      "film_types": "*",
+      "title": "重複物件 (recurring object), on trial: one question; whether it stays is waiting-pool W65, ruled after the first formal film",
+      "items": [
+        {"id": "OBJ-1", "q": "除了主角（和主角身體的一部分）和字幕，哪一個東西最常當畫面主體？列出是哪幾段、佔全部幾段。逐段寫一句：它這次出現說了什麼新的意思，還是只是裝飾？只是裝飾的，指出那一段換成什麼會更有內容。"}
       ]
     },
     {

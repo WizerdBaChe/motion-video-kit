@@ -21,6 +21,7 @@ _fk/profile.py
 _fk/record.py
 _fk/report.py
 _fk/rerun.py
+_fk/revise.py
 _fk/scan.py
 _fk/sheet.py
 _fk/spec.py

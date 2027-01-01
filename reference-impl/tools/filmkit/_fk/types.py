@@ -101,6 +101,8 @@ class RenderArgs:
     target: str | None = None      # M3: name of a rules-file loudness target the check compares against (FK-R-17)
     start_s: Fraction = Fraction(0)  # window render: frame i shows page time start + i/fps (agent-review design M2)
     gpu: bool = False                # capture on the hardware GPU (opt-in; default stays software rendering)
+    revise: str | None = None        # "probe" | "full": the revision lane (_fk/revise.py); None = frame by frame
+    jobs: int | None = None          # revision lane: capture processes (None = by processors and free memory)
     pagescan: bool = True            # run pagescan.py on the page after the check (default on, user ruling 2026-12-08)
 
 
@@ -198,11 +200,12 @@ class ProbeFacts:
     faststart: bool | None = None
     audio: dict | None = None
     error: str | None = None
+    color: str | None = None          # "bt709", None = no colour tag, else the tags as found
 
     def to_json(self) -> dict:
         return {k: getattr(self, k) for k in ("readable", "n_frames", "video_duration_s", "audio_duration_s", "width",
                                               "height", "fps_avg", "fps_r", "fps_constant", "video_codec", "pix_fmt",
-                                              "faststart", "audio", "error")}
+                                              "faststart", "audio", "error", "color")}
 
 
 @dataclass(frozen=True)

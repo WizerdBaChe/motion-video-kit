@@ -3,7 +3,9 @@
 What a blind director writes about a work's STRUCTURE, never about its picture (rules/creative-brief.md CB-2, CB-7):
 - nodes: the points the work must say (kind "point"; layers A world / B argument / C prerequisite are parked
   until a work needs them, user ruling 2026-11-26),
-- relations: two places in the telling that answer each other (callback, bookend, replay, motif, setup-payoff),
+- relations: two places in the telling that answer each other (callback, bookend, replay, motif, setup-payoff) or
+  follow each other (the SEAM_KINDS), optionally with the reason for joining them that way,
+- consulted: which recorded relations of other works this one read, and what it did with each,
 - covers (in the storyboard or timeline, not here): which nodes each unit of the telling says.
 
 This module is the definition; README.md describes it and never restates the constants.
@@ -21,10 +23,17 @@ SCHEMA = "work-structure/1"
 NODE_ID_RE = re.compile(r"^n-[a-z0-9][a-z0-9-]{0,39}$")
 NODE_KINDS = ("point",)
 PARKED_KINDS = {"entity": "A", "event": "A", "claim": "B", "evidence": "B", "concept": "C"}
-REL_KINDS = ("callback", "bookend", "replay", "motif", "setup-payoff")
-REL_SOURCES = ("declared", "detector")
+SEAM_KINDS = ("cause", "contrast", "continuation", "time-passes", "topic-shift", "question-answer", "analogy")
+REL_KINDS = ("callback", "bookend", "replay", "motif", "setup-payoff") + SEAM_KINDS
+REL_SOURCES = ("declared", "detector", "read")  # read = seen in a finished work by someone who did not make it
+WHY_BASIS = ("author", "inferred")
+OWNER_VERDICTS = ("agree", "supplement")  # the user's word; a supplement outranks `why` where they differ
+OUTCOME_LEVELS = ("watched", "tested")    # absent = the reason is an argument, not a result
+OUTCOME_RESULTS = ("held", "partly", "failed")
+CONSULT_DECISIONS = ("used", "set-aside")
+WORK_REF_RE = re.compile(r"^[^#\s]+#[^#\s]+$")
 ANCHOR_RE = re.compile(r"^(key|clip|line|card|page|section):[A-Za-z0-9_.-]{1,40}$")
-TOP_KEYS = {"schema", "schema_version", "work", "nodes", "relations", "none_reason", "x-deviation"}
+TOP_KEYS = {"schema", "schema_version", "work", "nodes", "relations", "none_reason", "consulted", "x-deviation"}
 LONG_FORM_S = 180.0  # info only: a film at least this long without a structure file gets a reminder
 
 
@@ -103,6 +112,49 @@ def check_deviations(doc: dict, where: str, devs: dict | None = None) -> list[di
     return out
 
 
+def _filled(d, *keys) -> bool:
+    return isinstance(d, dict) and all(str(d.get(k) or "").strip() for k in keys)
+
+
+def check_reason(r: dict, w: str) -> list[dict]:
+    """The optional reason fields of one relation. A relation without them is as valid as before."""
+    out = []
+    why, owner, res = r.get("why"), r.get("owner"), r.get("outcome")
+    if why is not None:
+        if not _filled(why, "text") or why.get("basis") not in WHY_BASIS:
+            out.append(row("error", f"{w}.why", f"needs text and basis ({' or '.join(WHY_BASIS)})"))
+        elif why["basis"] == "author" and not _filled(why, "ref"):
+            out.append(row("error", f"{w}.why", "basis author needs ref: where the author said it; else it is inferred"))
+    if owner is not None:
+        if not isinstance(owner, dict) or owner.get("verdict") not in OWNER_VERDICTS or not _filled(owner, "words", "ref"):
+            out.append(row("error", f"{w}.owner", f"needs verdict ({' or '.join(OWNER_VERDICTS)}), the user's words and "
+                                                  f"ref; leave owner out until the user has read it"))
+    if res is not None:
+        if not isinstance(res, dict) or res.get("level") not in OUTCOME_LEVELS \
+                or res.get("result") not in OUTCOME_RESULTS or not _filled(res, "ref"):
+            out.append(row("error", f"{w}.outcome", f"needs level ({'/'.join(OUTCOME_LEVELS)}), result "
+                                                    f"({'/'.join(OUTCOME_RESULTS)}) and ref"))
+    if "rejected" in r and not (isinstance(r["rejected"], list) and all(_filled(x, "option", "why") for x in r["rejected"])):
+        out.append(row("error", f"{w}.rejected", "a list of {option, why}; leave it out when the choice is not known"))
+    if (owner is not None or res is not None) and why is None:
+        out.append(row("error", w, "owner or outcome judges a reason, and there is no why"))
+    return out
+
+
+def check_consulted(items, where: str = "consulted") -> list[dict]:
+    """The usage record: [{ref: <work>#<relation id>, decision, for, why}]. An empty list means looked, nothing fitted."""
+    if not isinstance(items, list):
+        return [row("error", where, "must be a list")]
+    out = []
+    for i, c in enumerate(items):
+        w = f"{where}[{i}]"
+        if not _filled(c, "ref", "for", "why") or c.get("decision") not in CONSULT_DECISIONS:
+            out.append(row("error", w, f"needs ref, decision ({' or '.join(CONSULT_DECISIONS)}), for and why"))
+        elif not WORK_REF_RE.match(c["ref"]):
+            out.append(row("error", w, "ref must be <work>#<relation id>"))
+    return out
+
+
 def check_relations(rels, where: str, none_reason=None, end: float | None = None,
                     anchors: set | None = None) -> list[dict]:
     out = []
@@ -130,6 +182,7 @@ def check_relations(rels, where: str, none_reason=None, end: float | None = None
             out.append(row("error", w, "source must be declared or detector"))
         if not str(r.get("what") or "").strip():
             out.append(row("error", w, "what is empty (what in A does B answer)"))
+        out += check_reason(r, w)
         ends = []
         for side in ("a", "b"):
             v = r.get(side)
@@ -192,6 +245,8 @@ def check_structure(doc, where: str = "structure", devs: dict | None = None, anc
                 if hits:
                     out.append(row("warn", f"{where}.relations[{r.get('id')}].what",
                                    f"names a position ({', '.join(hits)}) (CB-2)"))
+    if "consulted" in doc:
+        out += check_consulted(doc["consulted"], f"{where}.consulted")
     return out
 
 

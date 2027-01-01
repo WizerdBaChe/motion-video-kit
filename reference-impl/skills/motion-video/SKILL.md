@@ -30,11 +30,11 @@ state an unvalidated rule as a proven one.
 | What to decide first; audience, tone, ground colour, what info belongs; device-tone pairing; materials and text | `references/whole-film-rules.md` |
 | Which film type; section skeletons (intro ad, hype ad, product tour, data showreel, narrated explainer); storyboard vs one paragraph | `references/film-types.md` |
 | Section changes on the bar or on the narration line; beat alignment; transitions (shape-to-shape, dim, wipe); camera moves | `references/rhythm-transitions-camera.md` |
-| Building the page, time-driven rendering, export to MP4, product fidelity (claims file), filming a live interactive component (§4 item 9), cover, review loop, music sourcing and licences (§5) | `references/build-and-export.md` |
+| Building the page, time-driven rendering, export to MP4, product fidelity (claims file), filming a live interactive component (§4 item 9), cover, review loop, music sourcing and licences (§5); placing an asset in the page vs joining clips after the render (§1c) | `references/build-and-export.md` |
 | Evidence tiers; which lab instrument measures what; where each number comes from | `references/evidence-and-instruments.md` |
-| Footage or generated media (local ComfyUI images, clips), cutting to music beats, an exchangeable EDL — the edit route, not a time-driven page (user ruling 2026-10-18); every asset carries a provenance file or the render is refused. A generated image declares its route in the timeline asset AND in the run (`gen_route`, timeline TV-25, user ruling 2026-12-08). Use `cutout-green` (green-screen generation + cutout) for an object used on its own, and `native-ground` (generated straight onto the film's ground colour, keeping the model's own shading and contact shadow) for a whole frame. A cutout with a code-drawn shadow reads as a flat sticker (comfyui-model-lab E15) | lab `tools/edit/README.md`, design lab `docs/edit-route-design.md` |
+| Footage or generated media (local ComfyUI images, clips), cutting to music beats, an exchangeable EDL — the edit route, not a time-driven page (user ruling 2026-10-18); every asset carries a provenance file or the render is refused. A generated image declares its route in the timeline asset AND in the run (`gen_route`, timeline TV-25, user ruling 2026-12-08). Use `cutout-green` (green-screen generation + cutout) for an object used on its own, and `native-ground` (generated straight onto the film's ground colour, keeping the model's own shading and contact shadow) for a whole frame. A cutout with a code-drawn shadow reads as a flat sticker (comfyui-model-lab E15). Use `light-layers` (user 2026-12-12) when the lights of a locked frame are driven one by one: generate a base, a change-nothing edit and one light-off edit per light (`set` / `role` / `light`), then let `tools/edit/light_layers.py split` turn them into per-light layers whose intensities the page drives. The camera never moves on it, and a depth-driven view change over one image stays shelved (memory `single-photo-to-3d-scene-shelved`) | lab `tools/edit/README.md`, design lab `docs/edit-route-design.md` |
 | A screen recording, camera clip or screenshot shown INSIDE a code-rendered film (user 2026-11-26: recordings and screenshots are one source; a still is a one-frame sequence): register it as `footage`, read it first with its reading card (`tools/edit/footage_card.py card`; cut and picture decisions cite `sample:`/`cue:`/`cut:` refs), derive frames at the film fps and install them into the page (`derive.py frames` / `install-js` / `install-frames`, frame-exact via `footage.js`), and mix its audio with the narration (`mix.py`: muted unless the plan names it, ducking, refuses > 0 dBFS). Keep one clip near 10 s per page (preload time grows faster than frame count) | lab `tools/edit/README.md` 〈Footage into films〉〈F2 footage reading card〉 |
-| A continuous physical or algorithmic process (a front growing, a field spreading, a wave travelling) — a manim ASSET (PNG sequence + provenance) composed into the time-driven page, never a whole manim film. Whole-film production and edit-and-compose (assets that must be used) are separate layers (user ruling 2026-10-20); compose rules are thin, first probe in progress | lab `experiments/probe-manim-insert-ow2010/README.md`; proposal `~/.claude/outputs/manim-explainer-route-20261020/` |
+| A continuous physical or algorithmic process (a front growing, a field spreading, a wave travelling) — a manim ASSET (PNG sequence + provenance) composed into the time-driven page, never a whole manim film. Whole-film production and edit-and-compose (assets that must be used) are separate layers (user ruling 2026-10-20); compose rules: `references/build-and-export.md` §1c. Read the probe's pitfall list first (frame count, `file://` data, picking check frames by number) | lab `experiments/probe-manim-insert-ow2010/README.md`; proposal `~/.claude/outputs/manim-explainer-route-20261020/` |
 | Spring / colour-swap parameters for one element | `motion-design/local/element-motion-params.md` |
 | **Before the storyboard, every film**: the shared design layer as this film's own copy — the fail list in it is binding (author-rejected work; never repeat it) | `<item>/inputs/design-axes.md`, copied by `works_contract.py open` (step 0); a lab arm gets the same file from `run_arm.py` |
 | The same principle in posts, decks or web pages (cross-medium form, axes A–I, generation axes J/K, named schools) — theory, read when choosing | `~/.claude/references/design-axes/` |
@@ -82,9 +82,21 @@ state an unvalidated rule as a proven one.
    `tools/timeline/README.md` 〈Lyric-driven films〉), so its storyboard lives in `film.timeline.json`
    like any other film; "the tool cannot carry a music PV" is no longer true (2026-11-29).
 4. **Storyboard before code**: read `inputs/design-axes.md` first (routing table, "Before the storyboard" row).
-   Who writes what is `rules/creative-brief.md` CB-7 (one copy). The director (blind) writes per section
+   Then `python -X utf8 ~/.claude/tools/work-structure/ws.py find`: why earlier works joined their key places as
+   they did. Record each one read as used or set aside in this film's `review/relations.json` `consulted` (`[]` when
+   nothing fits), and give this film's own key joins a `why` (user 2026-12-27; fields: that tool's README).
+   Name where the film refers again to its most important change: S9 v3's strings break was understood by 6 of 6
+   readers shown that moment, and mentioned by 0 of 10 who read the whole film (AI readers, stills). A formal film
+   also reads the lab's `waiting/POOL.md` rows that wait for 「下一支正式片」, and asks the user whether to try the
+   parked `docs/提案單_預覽頁點選留意見_20261227.md` on its preview page.
+   Who writes what is `rules/creative-brief.md` CB-7 (one copy). The words of a film that speaks as the author
+   (narration, title, on-screen text) are written by Sonnet from the author's own words, never by the director or the
+   maker: `<post-format-project>\library\brand\voice\VOICE.md` «Who writes, and what the writer gets», read before the
+   first line is written (user 2026-12-30: 「你的稿子請給sonnet low寫 跟文章那邊一樣 這不是規範嗎」); in such a film the
+   director's `headline` says what the line must tell, and the writer words it. The director (blind) writes per section
    at, dur, headline, data, `covers` (CB-8 points, when the film has `structure.json`), freedom, **motion
-   intent** as what each motion SAYS (never where it goes), key frames as what must be read, and K.
+   intent** as what each motion SAYS (never where it goes), key frames as what must be read, the ONE thing
+   to look at and how the rest gives way (`look_at`, user 2026-12-31; two of them = two shots), and K.
    Visual, layout, transition in/out and camera goal / method are the maker's G0 picture concept
    (`build-and-export.md` §3 item 10); the director fills one only with the author's quote and
    `locked` / `guided`. **Motion intent** (one line per moving element and per
@@ -101,7 +113,15 @@ state an unvalidated rule as a proven one.
    candidates = external names with what each says and what is free, no code) and take a move only when
    the script calls for it, built this film's own way (user 2026-11-29: 「不能完全照搬程式碼 因為需要確保創意」;
    CB-1). A lab round mounts it through the round's `inputs`, never by default. Show it to the user and wait for confirmation when a
-   user is present. Record each design decision you make yourself with
+   user is present. A camera move's shelf entries: `roster --camera-kind <D0 value>`. When the
+   user must rule on a picture that words cannot carry (a device, a light, a move, one of several ways),
+   the optional **visual-mockup node** applies (user 2026-12-12; lab `docs/production-order.md` H 〈畫面示意協作〉).
+   Generate the candidates in Flow, measure them with the lab instruments, and cut a comparison film
+   with planned-versus-actual labels for the user to watch and rule on.
+   Its second use is a trial, never a default (one outside case; lab r43's blind ranking is still open): an original
+   three.js film with no reference picture and no settled look may first draw 4-6 concept pictures of the same scene
+   facts, pick one as the style base (the user picks on a formal film) and derive the others from it. The pictures are
+   looked at, never used as textures (same lab section, 〈先定畫風基準〉). Record each design decision you make yourself with
    `python ~/.claude/tools/process-ledger/ledger.py add` at the moment you make it.
    The table's carrier is ruled (user 2026-10-08, lab `docs/production-order.md` last
    section): a JSON `film.timeline.json` plus a generated read-only timeline page;
@@ -123,6 +143,24 @@ state an unvalidated rule as a proven one.
    dropped, the tone is never changed to fit the device (user 2026-09-30). A stock device
    (particle burst, tunnel, floating card pile, glitch, big-text-as-design, fake HUD
    numbers) is used only with a motion-intent line tying it to content (§2a).
+5a. **The text a picture, video or music generator receives for a film is the user's own, first time**
+   (user 2026-12-30: 「純粹第一組提示詞啊」, 「不是說這種製作影片或shot的都只用原句嗎」), typed in a browser
+   box, a file or a job alike. A tool that plans the film itself gets the whole brief pasted; a tool that takes one
+   shot at a time gets the brief's own sentences for that shot. It is not translated, and no style, mood or look
+   word is added. A fact the shot cannot be drawn without (hair, clothes, who stands where) is allowed and is kept
+   apart from the copied text in the record. **A shot whose move is big** (whole body, upper body, a hand handling a
+   thing) may carry our action words AFTER the user's sentence from the first time on, once a message has shown them
+   word for word as ours (user 2026-12-31: 「大動作才接配詞，其他只送原句」, 「"你要給我看"，因為多半是你加字，而這邊的你的與法跟內容不見得是我的用法和所想」).
+   After the first result, a word of ours goes in only once the user has seen it named in a message. "The prompt box is not a prompt file, so the rule did not load" and "image models get
+   another form" were the excuses: Nano Banana 3 took the Chinese text as typed.
+   How a brief is cut into generated shots, and which moment the start picture of a shot shows (the one BEFORE the
+   action, never its end pose), is `<image-model-lab>\docs\圖生影片_一鏡寫法.md`: tag the shot first (size, what
+   moves, how big, camera), then choose words by what moves; plot (intent, how shots join) is written apart from the
+   shot text, which is concrete prose that reads as a picture (user 2026-12-31). It changes no word of the user's.
+   What the tool really sent is read back where it shows it: Flow's agent rewrote the pasted brief into English and
+   added "Pixar and modern 3D animation aesthetic" by itself, which the delivery reports as the tool's doing; told
+   to use quoted text 「原封不動」, the same agent's prompt field held the Chinese sentence unchanged.
+   Scope: films. Elsewhere `~/.claude/rules/prompt-for-its-reader.md` «Whose words they are» holds.
 6. **Build** (`build-and-export.md` §1): one HTML page whose every frame is a pure
    function of time (`window.__setTime(t)`); no timers, no CSS transitions.
 7. **Export** (`build-and-export.md` §2): export with filmkit, the lab's `tools/filmkit/render.py`
@@ -139,11 +177,11 @@ state an unvalidated rule as a proven one.
 8. **Review** (`build-and-export.md` §3): 1 fps whole-film sheet first, then details;
    feedback as "second / where / change"; one change at a time; at most 3 rounds. A formal
    film is then reviewed SIDE BY SIDE: `works_contract.py review <item>` puts the candidate's
-   sheet beside a same-type approved film picked by tags (or writes `reference: none`), and
+   sheet beside an approved film of the same type (or writes `reference: none`; then name one with `--ref`), and
    the reviewer is not the builder (§3 item 9) — in a single session a clean-context
    subagent reads `deliver/_review/side-by-side.png` and the verdict's first line is
    `reviewer: subagent-clean-context`. `works_contract.py deliver <item>` refuses until
-   `deliver/_review/verdict.md` is newer than the candidate (a filmkit `final.mp4` with its
+   a verdict file (`deliver/_review/verdict.md`, or `verdict-dispatcher.md` beside it) is newer than the candidate (a filmkit `final.mp4` with its
    `render.json` records as its last success, same sha256, or a done loudness transform of it; an
    explicit `--candidate` obeys the same rule) AND four formal steps read from files by the lab's own
    code: the latest `tl.py approve` version still hashes like the current timeline, clips, lines and
@@ -167,12 +205,16 @@ state an unvalidated rule as a proven one.
    (feel = POLISH) → G3 whole film, at most 3 rounds each; only the fail list, filmkit blocking
    rows, product fidelity and seen-once defects may BLOCK; after round 3 the best version ships
    with the open items listed; what the maker's dispatch packet carries and never carries is
-   `rules/creative-brief.md` CB-9 (for a film: storyboard, `inputs/design-axes.md`, assets with K,
+   `rules/creative-brief.md` CB-9 (for a film: the author's words, tagged and checked with
+   `python -X utf8 ~/.claude/tools/user-words/user_words.py check <packet>`, which exits 0 before the packet goes out;
+   storyboard, `inputs/design-axes.md`, assets with K,
    narration and timing data, this film's own rejected rounds, the series frame, and
    `inputs/carried-rulings.md` — the lab rulings `works_contract.py open` writes so the maker reads
    them BEFORE building, the same list review checks as POLISH rows); the verdict says `reviewer: dispatcher-main-loop`,
    `user_watched: no` (`build-and-export.md` §3 item 10).
-9. **Deliver** with the acceptance shape below. Destination: a works item
+9. **Deliver** with the acceptance shape below. A film narrated as the author (their voice, or 「我」): the
+   delivery message lists which narration lines the session wrote, those that say what the author did, thinks or
+   advises first. A yes to the script does not make a line theirs, so it is still listed; nothing approved is cut for it. Destination: a works item
    (`<works>/films\<film_id>\`, predicate in `<works>/README.md`); the project
    the user named keeps a pointer (`_MOVED_<date>.txt`) or only its own book / data. A film built
    in its own project and adopted (generator foreign) re-enters with `works_contract.py adopt <same
@@ -187,14 +229,22 @@ state an unvalidated rule as a proven one.
    the storyboard changed" is the usual excuse: S9 v2/v3 were written as deltas, skipped steps
    1-3, 5 and G0 with nothing marked, and still rendered with 0 blocking rows (user 2026-11-29:
    「不管怎樣都是從最完整的表下去改才對」).
+   **A change to part of a delivered film is a revision, not a new version** (user 2027-01-02:
+   「做完整快線 只重畫改到的秒數，審查也只看改到的地方」, 「應該是要能只換掉一點東西其他都不動到也不用動才對」):
+   a picture, a narration take, a subtitle, a pause, with the concept, the look and the section order kept.
+   Opens no gate round. Table of the three cases, commands and times: `references/build-and-export.md` §2a. The
+   change is made in the film's own complete table and files, never beside them. A small one goes to a FRESH
+   maker with the files to touch and the user's words, not to the maker that carries the whole film's history.
 
 Models (user 2026-10-10, lab CLAUDE.md Rulings; causes `experiments/r22-haiku/REPORT.md`):
 Haiku never makes a film, neither as conductor nor as worker on any step above; a
 component's fixed content counts as production (lab D-T12).
 Maker (user 2026-11-26, standing: 「總之之後改用OPUS分身跑，之前測試出效果比較好」): the agent-review
-maker is a fork of the main loop on Opus, dispatched with `[user-approved-top-tier]` citing this
-ruling. A model-cap deny is never answered by switching the maker to a lower model ("the deny
-suggested sonnet" is the excuse: that exit is for helpers, not the film's maker); Sonnet 5.5 high only
+maker runs on Opus, a fork of an Opus main loop or an agent with `model: 'opus'`, dispatched with
+`[standing-ruling:mv-maker-2026-11-26]` from a session in the works folder or the lab (elsewhere ask
+the user for this film, then mark `[user-approved-top-tier]`). The id is for the maker only: reviewers,
+researchers and helpers stay on the capped models. A model-cap deny is never answered by switching the maker to a lower model ("the deny
+suggested sonnet" is the excuse: that exit is for helpers, not the film's maker); Sonnet 5.6 high only
 on an Opus quota shortage, said to the user.
 
 ## Verdicts this skill may give, and how each is verified

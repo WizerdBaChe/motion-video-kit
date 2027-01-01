@@ -54,12 +54,21 @@ def _frac(s) -> float | None:
         return None
 
 
+def color_tag(v: dict) -> str | None:
+    """"bt709" when the stream declares the whole BT.709 limited-range set, None when it declares nothing, else what
+    it declares, so a half-tagged file never reads as tagged."""
+    got = [v.get(k) or "unknown" for k in ("color_range", "color_space", "color_transfer", "color_primaries")]
+    if got == ["tv", "bt709", "bt709", "bt709"]:
+        return "bt709"
+    return None if set(got) == {"unknown"} else "/".join(got)
+
+
 def probe(file: Path, deadline: float) -> ProbeFacts:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         return ProbeFacts(readable=None, error=TIMED_OUT)
     argv = ["ffprobe", "-v", "error", "-count_packets", "-show_entries",
-            "stream=index,codec_type,codec_name,pix_fmt,width,height,r_frame_rate,avg_frame_rate,nb_read_packets,"
+            "stream=index,codec_type,codec_name,pix_fmt,color_range,color_space,color_transfer,color_primaries,width,height,r_frame_rate,avg_frame_rate,nb_read_packets,"
             "duration,channels,sample_rate:format=duration", "-of", "json", str(file)]
     try:
         r = subprocess.run(argv, capture_output=True, timeout=remaining)
@@ -93,4 +102,4 @@ def probe(file: Path, deadline: float) -> ProbeFacts:
                       width=v.get("width"), height=v.get("height"), fps_avg=fps_avg, fps_r=fps_r,
                       fps_constant=(fps_avg is not None and fps_r is not None and abs(fps_avg - fps_r) < 1e-9),
                       video_codec=v.get("codec_name"), pix_fmt=v.get("pix_fmt"), faststart=fs, audio=audio,
-                      error=None)
+                      color=color_tag(v), error=None)

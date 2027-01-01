@@ -13,6 +13,8 @@ import edl as E
 from assets import asset_file, load
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "tools" / "filmkit"))
+from _fk.profile import COLOR_VF  # noqa: E402  (one colour step for every renderer)
 
 
 class Refused(Exception):
@@ -28,27 +30,44 @@ def _probe_dur(p: Path) -> float:
         return 0.0
 
 
+def source_matrix(p: Path) -> str:
+    """The matrix to read a source with. A declared one is ffmpeg's to follow ("auto"); an undeclared video is read as a
+    player reads it: BT.709 from 720 lines up, BT.601 below. ffmpeg alone would take every undeclared file as BT.601."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space,height",
+                        "-of", "json", str(p)], capture_output=True, text=True)
+    try:
+        v = json.loads(r.stdout)["streams"][0]
+    except (ValueError, KeyError, IndexError):
+        return "auto"
+    if v.get("color_space") not in (None, "unknown"):
+        return "auto"
+    return "bt709" if int(v.get("height") or 0) >= 720 else "bt601"
+
+
 def build_cmd(film, pl, out, size):
     film = Path(film)
     fps, W, H = pl["fps"], *size.split("x")
     args, fil, labels = [], [], []
-    norm = (f"fps={fps},scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=black,"
-            f"setsar=1,format=yuv420p")
+    to_709 = COLOR_VF["bt709"].format(pix="yuv420p").removeprefix("scale=")
+
+    def norm(matrix="auto"):
+        return (f"fps={fps},scale={W}:{H}:force_original_aspect_ratio=decrease:in_color_matrix={matrix}:{to_709},"
+                f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p")
     for i, st in enumerate(pl["steps"]):
         d = st["dur_frames"]
         if st["kind"] == "gap":
             args += ["-f", "lavfi", "-i", f"color=c=black:s={size}:r={fps}:d={d / fps + 1}"]
-            fil.append(f"[{i}:v]{norm},trim=end_frame={d},setpts=PTS-STARTPTS[v{i}]")
+            fil.append(f"[{i}:v]{norm()},trim=end_frame={d},setpts=PTS-STARTPTS[v{i}]")
         elif st["kind"] == "image":
             args += ["-loop", "1", "-framerate", str(fps), "-t", f"{d / fps + 1}", "-i", str(asset_file(film, st["asset"]))]
-            fil.append(f"[{i}:v]{norm},trim=end_frame={d},setpts=PTS-STARTPTS[v{i}]")
+            fil.append(f"[{i}:v]{norm()},trim=end_frame={d},setpts=PTS-STARTPTS[v{i}]")
         elif st["kind"] == "video":
             src = asset_file(film, st["asset"])
             s = st["start_frame"] / fps
             if _probe_dur(src) + 1e-3 < s + d / fps:
                 raise Refused(f"{st['asset']}: source is {_probe_dur(src):.3f} s, EDL needs {s + d / fps:.3f} s")
             args += ["-i", str(src)]
-            fil.append(f"[{i}:v]trim=start={s:.6f},setpts=PTS-STARTPTS,{norm},trim=end_frame={d},setpts=PTS-STARTPTS[v{i}]")
+            fil.append(f"[{i}:v]trim=start={s:.6f},setpts=PTS-STARTPTS,{norm(source_matrix(src))},trim=end_frame={d},setpts=PTS-STARTPTS[v{i}]")
         else:
             raise Refused(f"step {i}: kind {st['kind']} cannot be a picture")
         labels.append(f"[v{i}]")

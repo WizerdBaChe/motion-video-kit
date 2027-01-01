@@ -58,6 +58,15 @@ def line_durations(narration: list, lines_json, voice_lock: dict | None = None) 
     return out
 
 
+SWAP_MIN_GAP_S = 0.1     # the least breath left when a longer retake pushes the next line
+
+
+def kept_starts(lines_json) -> dict[str, float]:
+    """{line id: start} of the lines a `voice --import --swap` holds in place."""
+    entries = (lines_json or {}).get("lines") or {}
+    return {lid: float(e["at"]) for lid, e in entries.items() if isinstance(e, dict) and "at" in e}
+
+
 # ---------------------------------------------------------------- resolution
 def _order(g: dict[str, list[str]], seed: int) -> list[str]:
     """Kahn's algorithm; `seed` permutes the initial queue (TL-INV-2: the result must not depend on it)."""
@@ -83,7 +92,8 @@ def _order(g: dict[str, list[str]], seed: int) -> list[str]:
     return out
 
 
-def resolve(film: Path, timeline: dict, lines_src: dict, *, order_seed: int = 0, inputs: dict | None = None) -> dict:
+def resolve(film: Path, timeline: dict, lines_src: dict, *, order_seed: int = 0, inputs: dict | None = None,
+            starts: dict[str, float] | None = None) -> dict:
     t = M.tracks(timeline)
     meta = timeline["meta"]
     fmt = meta["format"]
@@ -111,6 +121,10 @@ def resolve(film: Path, timeline: dict, lines_src: dict, *, order_seed: int = 0,
             else:
                 gap = prev["gap_after"] if prev.get("gap_after") is not None else line_gap
             t0 = r6(lines[-1]["t1"] + gap)
+            if starts and ln["id"] in starts:        # held: where it was, unless the line before now runs into it
+                t0 = max(starts[ln["id"]], r6(lines[-1]["t1"] + min(gap, SWAP_MIN_GAP_S)))
+                if t0 > starts[ln["id"]]:
+                    notes.append(f"{ln['id']} pushed {t0 - starts[ln['id']]:.3f} s by a longer {prev['id']}")
         t1 = r6(t0 + dur)
         lines.append({"id": ln["id"], "section": ln["section"], "t0": r6(t0), "t1": t1, "dur_s": r6(dur),
                       "dur_source": src, "estimated": est})
@@ -195,6 +209,24 @@ def resolve(film: Path, timeline: dict, lines_src: dict, *, order_seed: int = 0,
 
     # 6. film length in frames
     last_f = max(p["e_author_f"] for p in picture)
+    # An imported line's length is measured, not a whole number of frames. When the last clip's authored end covers
+    # such a line and half-up snapping rounded that end back below the line's end, the end takes the next frame up
+    # instead, so the tail mute cuts no narration (TV-19). An estimated line keeps the half-up rule.
+    tc = picture[-1]
+    cut = [ln for ln in lines
+           if ln["dur_source"] == "imported" and fsec(last_f, fps) + 1e-9 < ln["t1"] <= tc["e_raw"] + 1e-9]
+    if cut:
+        e_f = math.ceil(tc["e_raw"] * fps - 1e-9)
+        d_f = e_f - tc["t0_f"]
+        tc.update(e_author_f=e_f, e_f=e_f, e_author=fsec(e_f, fps), e=fsec(e_f, fps), d_author=fsec(d_f, fps),
+                  d=fsec(d_f, fps))
+        last_f = e_f
+        for o, c in zip(overlay, t["overlay"]):  # an overlay that ends where that clip ends takes the same frame
+            d = tr.parse_dur(c["dur"])
+            if isinstance(d, tr.EndAnchor) and d.anchor.node() == f"clip:{tc['id']}.end" and not d.anchor.offset:
+                o.update(e_f=e_f, e=fsec(e_f, fps), d=fsec(e_f - o["t0_f"], fps))
+        notes.append(f"{tc['id']} end rounded up to frame {e_f}: {cut[-1]['id']} ends at {cut[-1]['t1']} s, "
+                     f"between two frames")
     if policy == "fit":
         n_frames = last_f + snapf(tail, fps)
     else:

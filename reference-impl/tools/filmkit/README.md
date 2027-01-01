@@ -36,12 +36,27 @@ python -X utf8 kit/filmkit/render.py build/index.html -o build/final.mp4 --plan 
   is answered with the nearest whole-frame length written out in full (`e.g. 62.06666666666667 s = 1862 frames`), a
   value this check accepts; paste it as given, never a rounded copy.
 - `--audio` attaches the file unchanged (re-encoded to the profile's audio codec, channels and rate kept).
+- Colours: the page's sRGB is converted with the BT.709 matrix and the file declares it, so a player shows the
+  page's colours (measured within 3 of 255 on six flat colours). A file rendered before 2026-12-24 has no tag and
+  BT.601 values; players that read HD as BT.709 show saturated colours up to 12 of 255 off (same six colours).
 - `--start S` renders a window: frame i shows page time S + i/fps, so `--start 12 --duration 3` is seconds
   12–15 of the film. Silent only (refused with `--audio`); used for review windows, where a still is a one-frame
   window with `--keep-frames`. Under any profile but `delivery-web` its end-hold and length rows are information.
 - `--gpu` captures on the hardware GPU (Direct3D 11, high-performance adapter) instead of the default software
   renderer. Use it for heavy WebGL shading. `render.json` `env.webgl_renderer` records which adapter WebGL
   actually used; without `--gpu` it names the software renderer.
+- `--revise` is the lane for changing a film that is already rendered: the page is drawn by several processes at once,
+  in 2 s chunks, and a chunk that did not change keeps its encoded bytes. The first `--revise` render draws everything.
+  After that: nothing changed but the sound → no frame is drawn; anything else → every 5th frame is drawn and compared
+  with the last render, and a chunk with a difference is redrawn with its two neighbours. The re-seek sample also visits
+  reused chunks; one mismatch there and every frame is drawn. `render.json` `revise` lists `changed` (seconds that differ
+  from the last render) and `new` (those outside every stretch that only moved to another moment). A render without
+  `--revise` in between, other settings or an edited kit: nothing is compared and every frame is drawn.
+  It can miss a change that shows only between two compared frames (4 frames or fewer): after touching a flash that
+  short, use `--revise full`, which draws every frame, still in parallel. `--jobs N` sets the number of processes
+  (default: half the processors, 12 at most, fewer when memory is short). An edit of the kit starts over.
+  Measured on a 108.6 s, 1080x1350 canvas film (2027-01-02, 32 threads): frame by frame 324 s; `--revise` first 65 s,
+  a sound swap 14-16 s, one subtitle 32-34 s, 62 % of the chunks 64 s; frames identical to the serial render (3,259 of 3,259).
 - Run in the foreground and give your own command timeout more time than the render needs.
 - The output name is written only after the file is verified. A failed or interrupted run keeps the previous
   output untouched; it is then reported as stale until a run succeeds.
@@ -160,7 +175,9 @@ viewer with a defect the scan can list). It scans the rendered window (`--start`
 `PAGESCAN LISTED n: QF-6 2 (float-x, float-y) — read before showing: <md>`, or `pagescan: nothing listed`. Steps
 gain `pagescan`, and `render.json.pagescan` records status, counts and file names. The exit code is unchanged
 because the rows are look rows. `--no-pagescan` skips it, and the Look line says so. It costs one more browser
-pass over every frame. Control `render-pagescan`. Every row says what was read; none says whether the picture is good, and
+pass over every frame. `render.py --gpu` forwards `--gpu` to the scan, so the scan seeks on the same adapter as the
+capture; `<out>.pagescan.json` `env` records the adapter. Before 2026-12-18 the scan always ran on software GL: on
+r41's WebGL pages it took 400-900 s after a 100 s capture (60 frames of r41 B1: 95 s software, 14 s GPU, same rows). Control `render-pagescan`. Every row says what was read; none says whether the picture is good, and
 none blocks. Exit 0 read, 3 a row is undetermined, 1 the page did not load.
 
 - QF-1c `slow_scale_on_text`: a text element whose effective scale keeps changing at a slow rate (0.2 % to 15 %

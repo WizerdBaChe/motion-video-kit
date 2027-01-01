@@ -23,6 +23,9 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "filmkit"))
+from _fk.profile import COLOR_VF  # noqa: E402  (one colour step for every renderer)
+
 
 def sample_times(i, fps, n, shutter):
     t0 = i / fps
@@ -42,7 +45,7 @@ def render(page, out, duration, size, fps=30, n=4, shutter=0.5, audio=None, quie
            "-i", "-"]
     if audio:
         cmd += ["-i", str(audio), "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-shortest"]
-    cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", "-preset", "medium", "-movflags", "+faststart",
+    cmd += ["-c:v", "libx264", "-vf", COLOR_VF["bt709"].format(pix="yuv420p"), "-pix_fmt", "yuv420p", "-crf", "16", "-preset", "medium", "-movflags", "+faststart",
             str(out)]
     t_start = time.time()
     enc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
@@ -126,6 +129,21 @@ def selftest():
         hidden, kept = fr[50, 50].mean() > 200, fr[50, 230].mean() < 50
         ok &= hidden and kept
         print(f"pos hide: marked block hidden {hidden}; neg: unmarked block kept {kept} -> {'ok' if hidden and kept else 'FAIL'}")
+        # colour: a flat red page comes back red when the file is read by the tag it carries
+        from _fk.probe import probe
+        p = td / "red.html"
+        p.write_text('<!doctype html><html><body style="margin:0;background:#dc1e1e"><script>window.__setTime = t => {};'
+                     '</script></body></html>', encoding="utf-8")
+        out = td / "red.mp4"
+        render(p, out, 0.2, "320x120", fps=30, n=1, quiet=True)
+        tag = probe(out, time.monotonic() + 30).color
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-frames:v", "1", "-vf",
+                              "scale=in_color_matrix=bt709:in_range=tv,format=rgb24", "-f", "rawvideo", "-"],
+                             capture_output=True).stdout
+        px = list(raw[:3])
+        good = tag == "bt709" and len(px) == 3 and max(abs(a - b) for a, b in zip(px, (220, 30, 30))) <= 4
+        ok &= good
+        print(f"pos colour: tag {tag}, red (220, 30, 30) read back {px} -> {'ok' if good else 'FAIL'}")
     print("SELFTEST PASS" if ok else "SELFTEST FAIL")
     return 0 if ok else 1
 

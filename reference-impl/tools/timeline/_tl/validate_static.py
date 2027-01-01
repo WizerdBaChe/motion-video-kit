@@ -12,6 +12,7 @@ from pathlib import Path
 from . import model as M
 from . import resolve as RS
 from . import uses as U
+from . import voice as VO
 from .common import dumps, film_write, last_line, row, summarize
 from .components import Index
 from .messages_zh import zh
@@ -108,6 +109,7 @@ def run_static(film: Path, rules: Rules, index: Index) -> dict:
     lj = M.lines_json_obj(film)
     if lj is not None:
         rows += M.validate_lines_json(lj, line_ids)
+    recorded = VO.recording_rows(film, lj, t["narration"], "static")[0]  # not schema rows: they never stop the later checks
     result = {"schema_version": 1, "generator": "tl", "film_id": film.name, "stage": "static",
               "inputs": current_inputs(film, rules, index) | {"resolved_nsha": None},
               "env": env_versions(),
@@ -119,13 +121,13 @@ def run_static(film: Path, rules: Rules, index: Index) -> dict:
     candidates: dict = {}
     if any(r["bucket"] == "blocking" for r in rows):
         result["notes"].append("schema has blocking rows; later checks not run (they would misread the file)")
-        _finish(result, rows)
+        _finish(result, rows + recorded)
         return {"result": result, "candidates": candidates}
 
     rows += _assets(film, obj, result)
     if any(r["bucket"] == "blocking" for r in rows):
         result["notes"].append("asset rows are blocking; later checks not run")
-        _finish(result, rows)
+        _finish(result, rows + recorded)
         return {"result": result, "candidates": candidates}
 
     dec = {k: M.decision(obj, k) for k in ("energy", "film_type", "rhythm_source")}
@@ -190,7 +192,7 @@ def run_static(film: Path, rules: Rules, index: Index) -> dict:
         cd["files"] = _candidate_files(c, cd, dec, result["decisions_unset"])
         counts[cid] = len(((cd.get("device") or {}).get("candidates")) or [])
     result["candidate_counts"] = counts
-    _finish(result, rows)
+    _finish(result, rows + recorded)
     return {"result": result, "candidates": candidates}
 
 
@@ -430,7 +432,8 @@ def tv9a(obj: dict, *, stage: str, film: Path | None = None) -> list[dict]:
             add(ln["id"], "tv9a.bad_claim", f"claim {ln['claim']} names an asset without claims_ref", ln["claim"])
         if "claim" in ln:
             check_source(ln["id"], ln["claim"])
-    if not any("portrays" in a for a in assets.values()):
+    # identity strings belong to a product: a film that only cites claims (claims_ref) has none to declare
+    if M.decision(obj, "film_type") in PRODUCT_FILM_TYPES and not any("portrays" in a for a in assets.values()):
         rows.append(row("TV-9a", "film", bucket, stage=stage, measured="no asset declares portrays",
                         expected="identity strings from an asset's portrays", basis="BR-12",
                         message_key="tv9a.no_portrays", message=zh("tv9a.no_portrays")))
@@ -530,7 +533,8 @@ def tv22(obj: dict) -> list[dict]:
     return rows
 
 
-GEN_ROUTE_BASIS = "user ruling 2026-12-08 (E15): object alone -> cutout-green, whole frame -> native-ground"
+GEN_ROUTE_BASIS = ("user ruling 2026-12-08 (E15): object alone -> cutout-green, whole frame -> native-ground; "
+                   "user 2026-12-12: lights driven per lamp on a locked frame -> light-layers")
 
 
 def tv25(film: Path, obj: dict) -> list[dict]:
@@ -552,11 +556,15 @@ def tv25(film: Path, obj: dict) -> list[dict]:
             continue
         gr = a.get("gen_route")
         tgt = f"asset:{aid}"
-        if not isinstance(gr, dict) or gr.get("route") not in ("cutout-green", "native-ground"):
+        if not isinstance(gr, dict) or gr.get("route") not in M.GEN_ROUTES:
             rows.append(row("TV-25", tgt, "blocking", stage="static", measured="generated image without gen_route",
-                            expected="gen_route {route: cutout-green|native-ground, why}", basis=GEN_ROUTE_BASIS,
+                            expected="gen_route {route: " + "|".join(M.GEN_ROUTES) + ", why}", basis=GEN_ROUTE_BASIS,
                             message_key="tv25.missing", message=zh("tv25.missing", clip=aid)))
             continue
+        if gr["route"] == "light-layers" and M.gen_route_problem(gr):
+            rows.append(row("TV-25", tgt, "blocking", stage="static", measured=M.gen_route_problem(gr),
+                            expected="gen_route.set + role base|null|off (+ light for off)", basis=GEN_ROUTE_BASIS,
+                            message_key="tv25.layers", message=zh("tv25.layers", clip=aid)))
         if gr["route"] == "native-ground" and not gr.get("ground"):
             rows.append(row("TV-25", tgt, "blocking", stage="static", measured="native-ground without ground",
                             expected="gen_route.ground #rrggbb", basis=GEN_ROUTE_BASIS,
@@ -601,7 +609,8 @@ def _ws_missing(check: str, key: str) -> list[dict]:
 def _film_end_s(film: Path, obj: dict) -> float:
     """Resolved film length in memory (the same resolve `tl.py resolve` runs; nothing is written)."""
     t = M.tracks(obj)
-    return float(RS.resolve(film, obj, RS.line_durations(t["narration"], M.lines_json_obj(film)))["film_end_s"])
+    return float(RS.resolve(film, obj, RS.line_durations(t["narration"], M.lines_json_obj(film)),
+                            starts=RS.kept_starts(M.lines_json_obj(film)))["film_end_s"])
 
 
 def tv23(film: Path, obj: dict) -> list[dict]:

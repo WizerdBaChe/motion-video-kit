@@ -22,6 +22,7 @@ _tl/uses.py
 _tl/validate_static.py
 _tl/validate_timed.py
 _tl/view.py
+_tl/voice.py
 components/INDEX.md
 components/evidence.json
 components/index.json

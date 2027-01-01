@@ -16,6 +16,7 @@ sys.path.insert(0, str(LIB))  # python -I drops the script folder (PSM 3.1)
 import argparse  # noqa: E402
 import copy  # noqa: E402
 import hashlib  # noqa: E402
+import io  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
@@ -25,6 +26,8 @@ import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 import time  # noqa: E402
 import traceback  # noqa: E402
+import types  # noqa: E402
+import wave  # noqa: E402
 
 import tl  # noqa: E402
 from _tl import common as CM  # noqa: E402
@@ -631,7 +634,9 @@ def schema_fixtures() -> tuple[list, list]:
                         lambda t: clip_of(t, "S3").pop("device"), set_clip("E1", at={"anchor": "clip:S3.end"}))),
         ("declares/ground/claims/camera", V(fix_c1, set_clip(
             "E1", declares={"holds": [{"t0": 0.2, "t1": 0.8, "why": "產品名停住"}]},
-            ground_exception={"color": "#000000", "why": "結尾反白"}, camera={"goal": "none"}),
+            ground_exception={"color": "#000000", "why": "結尾反白"},
+            camera={"goal": "none", "kind": "truck", "constraint": "前景比背景移得快"},
+            shot={"size": "close", "lens_mm": 85, "focus": "hero", "key_light": "left 3200K"}),
             lambda t: t["assets"].append({"id": "guide", "kind": "data", "path": "assets/guide.md",
                                           "claims_ref": "assets/guide.md"}),
             set_clip("S2", claims={"headline": "guide:看懂"}))),
@@ -684,6 +689,9 @@ def schema_fixtures() -> tuple[list, list]:
         ("shows_state empty", V(fix_c1, set_clip("S2", shows_state=[]))),
         ("covers bad node id", V(fix_c1, set_clip("S2", covers=["N-See"]))),
         ("covers not a list", V(fix_c1, set_clip("S2", covers="n-see"))),
+        ("camera.kind not in D0", V(fix_c1, set_clip("S2", camera={"kind": "zoom"}))),
+        ("shot.size unknown", V(fix_c1, set_clip("S2", shot={"size": "huge"}))),
+        ("shot.lens_mm not positive", V(fix_c1, set_clip("S2", shot={"lens_mm": 0}))),
         ("music extra key", V(fix_c1, lyrics_on, lambda t: t["tracks"]["music"].__setitem__("bpm", 120))),
     ]
     return valid, invalid
@@ -696,7 +704,7 @@ def schema_agreement(env: Env):
     schema = json.loads((LIB / "film.timeline.schema.json").read_text(encoding="utf-8"))
     rules = load_rules(env.rules)
     valid, invalid = schema_fixtures()
-    check("schema fixtures count", "negative", (len(valid), len(invalid)) == (13, 22), f"{len(valid)} + {len(invalid)}")
+    check("schema fixtures count", "negative", (len(valid), len(invalid)) == (13, 25), f"{len(valid)} + {len(invalid)}")
     for name, t in invalid:
         vrows = [r for r in M.validate_timeline(copy.deepcopy(t), rules=rules) if r["bucket"] == "blocking"]
         serr = schema_errors(t, schema, schema)
@@ -1120,6 +1128,31 @@ def tv9a(env: Env):
     env.static(film)
     neg("TV-9a claim present, portrays declared", not any(r["check"] == "TV-9a" for r in rows_of(film)))
     guide = {"id": "guide", "kind": "data", "path": "assets/guide.md", "claims_ref": "assets/guide.md"}
+
+    def cites(film_type: str):
+        def m(t):
+            t["assets"][1].pop("portrays", None)
+            t["assets"].append(dict(guide))
+            t["decisions"]["film_type"] = {"value": film_type, "source": "user"}
+        return m
+
+    said = {"assets/guide.md": "支援 3 種格式\n".encode("utf-8")}
+    for kind in ("intro-ad", "hype-ad", "product-tour", "data-showreel"):
+        film = make_film(env.films, f"tv9a-id-{kind}", V(fix_c1, cites(kind)), extra_files=said)
+        env.static(film)
+        pos(f"TV-9a {kind} with claims_ref and no portrays -> identity row", "TV-9a#film" in ids(rows_of(film), "look"))
+    film = make_film(env.films, "tv9a-explainer", V(fix_c1, cites("narrated-explainer"),
+                                                    set_clip("S2", headline="支援 3 種格式")), extra_files=said)
+    env.static(film)
+    neg("TV-9a narrated-explainer with claims_ref -> no identity row", "TV-9a#film" not in ids(rows_of(film)))
+    pos("TV-9a narrated-explainer with claims_ref -> a number without a claim is still listed",
+        "TV-9a#S2.headline" in ids(rows_of(film), "look"), str(ids(rows_of(film))))
+    film = make_valid(env, "tv9a-explainer-appr", V(fix_c1, cites("narrated-explainer"),
+                                                    set_clip("S2", headline="支援 3 種格式",
+                                                             claims={"headline": "guide:支援 3 種格式"})),
+                      extra_files=said)
+    code, lines, out = approve(env, film)
+    neg("TV-9a narrated-explainer is not blocked at approve for identity strings", "portrays" not in out.message, lines[0])
     t = V(fix_c1, set_clip("S2", headline="支援 3 種格式", claims={"headline": "guide:支援 99 種格式"}),
           lambda t: t["assets"].append(dict(guide)))
     film = make_film(env.films, "tv9a-fab", t, extra_files={"assets/guide.md": "支援 3 種格式\n".encode("utf-8")})
@@ -1481,6 +1514,21 @@ def tv20_22(env: Env):
         not any(r["check"] == "TV-25" for r in gen_film("tv25-ok", cg, "cutout-green")))
     neg("TV-25 non-generated image without gen_route -> no row",
         not any(r["check"] == "TV-25" for r in gen_film("tv25-foot", None, None, generated=False)))
+    # light-layers (user 2026-12-12): set + role, and light on an off edit
+    ll = {"route": "light-layers", "why": "per-lamp timing", "set": "alley", "role": "off", "light": "near"}
+    neg("TV-25 light-layers off edit with set/role/light, record agrees -> no row",
+        not any(r["check"] == "TV-25" for r in gen_film("tv25-ll-ok", ll, "light-layers")))
+    _nl = gen_film("tv25-ll-nolight", {k: v for k, v in ll.items() if k != "light"}, "light-layers")
+    pos("TV-25 light-layers off edit without light -> refused (schema or TV-25 blocking)",
+        any(r["bucket"] == "blocking" and "gen_route" in json.dumps(r, ensure_ascii=False) for r in _nl),
+        json.dumps([r["id"] for r in _nl if r["bucket"] == "blocking"], ensure_ascii=False))
+    pos("TV-25 light-layers sheet, record cutout-green -> blocking",
+        "TV-25#asset:obj" in ids(gen_film("tv25-ll-mis", ll, "cutout-green"), "blocking"))
+    from _tl.model import gen_route_problem
+    pos("gen_route_problem: role off without light", bool(gen_route_problem({**ll, "light": ""})))
+    pos("gen_route_problem: set on a cutout-green route", bool(gen_route_problem({"route": "cutout-green", "set": "x"})))
+    neg("gen_route_problem: base member needs no light",
+        gen_route_problem({"route": "light-layers", "set": "alley", "role": "base"}) is None)
 
 
 # ---------------------------------------------------------------- work-structure/1 (covers, TV-23, TV-24)
@@ -1963,6 +2011,568 @@ def page_view(env: Env):
     shutil.copyfile(p, env.root / "fixture-page.html")
 
 
+# ---------------------------------------------------------------- voice --import (PSM 8.1.3)
+# frame counts at 48 kHz; none of the four lengths falls on a 30 fps frame
+REC = {"L1": 144658, "L2": 96341, "L3": 120542, "L4": 96763}
+
+
+def wav_bytes(frames: int, *, rate: int = 48000, channels: int = 1, width: int = 2, tone: int = 1) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(channels)
+        w.setsampwidth(width)
+        w.setframerate(rate)
+        w.writeframes(bytes([tone % 251]) * (frames * channels * width))
+    return buf.getvalue()
+
+
+def rec_dir(env: Env, name: str, frames: dict | None = None, **special) -> Path:
+    d = env.root / f"rec-{name}"
+    if d.exists():
+        shutil.rmtree(d)
+    d.mkdir()
+    for i, (lid, n) in enumerate((frames or REC).items()):
+        data = special.get(lid, wav_bytes(n, tone=i + 1))
+        if data is not None:
+            (d / f"{lid}.wav").write_bytes(data)
+    return d
+
+
+def voice(env: Env, film, src):
+    return tlrun("voice", film, "--import", src, *env.common())
+
+
+def tree(film: Path) -> dict:
+    return {p.relative_to(film).as_posix(): p.read_bytes() for p in sorted(film.rglob("*"))
+            if p.is_file() and p.name != ".tl.lock"}
+
+
+def lines_of(film: Path) -> dict:
+    return json.loads((film / "voice" / "lines.json").read_text(encoding="utf-8"))["lines"]
+
+
+def put_lines(film: Path, lines: dict) -> None:
+    (film / "voice" / "lines.json").write_text(json.dumps({"schema_version": 1, "lines": lines}, indent=2) + "\n",
+                                               encoding="utf-8")
+
+
+def imported_film(env: Env, name: str, t: dict | None = None, frames: dict | None = None) -> Path:
+    film = make_film(env.films, name, t if t is not None else V(fix_c1), clips=S2_PROG)
+    code, lines, _ = voice(env, film, rec_dir(env, name, frames))
+    if code != 0:
+        raise RuntimeError(f"fixture {name}: import failed: {lines[0]}")
+    return film
+
+
+def tv12(film: Path, stage: str = "static") -> dict:
+    return {r["id"]: r for r in rows_of(film, stage) if r["check"] == "TV-12"}
+
+
+@control
+def voice_import_approve(env: Env):
+    film = imported_film(env, "vi-ok")
+    entries = lines_of(film)
+    src = env.root / "rec-vi-ok"
+    said = {ln["id"]: ln["text"] for ln in base_timeline()["tracks"]["narration"]}  # no line has `say`
+    want = {lid: {"state": "imported", "wav": f"voice/{lid}-imp{hashlib.sha256((src / f'{lid}.wav').read_bytes()).hexdigest()[:8]}.wav",
+                  "wav_nsha": hashlib.sha256((src / f"{lid}.wav").read_bytes()).hexdigest(),
+                  "dur_s": round(n / 48000, 6), "key": None,
+                  "words_nsha": hashlib.sha256(said[lid].encode("utf-8")).hexdigest()} for lid, n in REC.items()}
+    neg("voice import writes exactly the PSM 8.1.3 entries", entries == want, json.dumps(entries)[:300])
+    neg("voice import copies the source bytes (no conversion, no trimming)",
+        all((film / e["wav"]).read_bytes() == (src / f"{lid}.wav").read_bytes() for lid, e in entries.items()))
+    code, lines, _ = env.through(film)
+    res = resolved_of(film)
+    got = {x["id"]: (x["dur_s"], x["dur_source"], x["estimated"]) for x in res["lines"]}
+    neg("imported lines resolve with their true length, estimated false",
+        code == 0 and got == {lid: (round(n / 48000, 6), "imported", False) for lid, n in REC.items()},
+        f"{lines[0]} | {got}")
+    code, lines, out = env.static(film)
+    neg("TV-12 intact recordings -> no row, 4 read", code == 0 and not tv12(film)
+        and "imported recordings read: 4" in lines[4], lines[4])
+    env.through(film)
+    code, lines, out = approve(env, film)
+    vdir = film / "versions" / "1"
+    appr = json.loads((vdir / "approval.json").read_text(encoding="utf-8")) if code == 0 else {}
+    fp = (appr.get("fingerprint") or {}).get("voice") or []
+    neg("approve with every line imported -> APPROVED, wavs in versions/1/voice/ and fingerprinted", code == 0
+        and fp == [{"id": lid, "path": entries[lid]["wav"], "nsha": entries[lid]["wav_nsha"]} for lid in REC]
+        and all((vdir / entries[lid]["wav"]).read_bytes() == (src / f"{lid}.wav").read_bytes() for lid in REC),
+        f"{lines[0]} | {fp}")
+    target = vdir / entries["L3"]["wav"]
+    code, lines, out = env.view(film)
+    neg("untouched version wavs -> commands run", code == 0, lines[0])
+    os.chmod(target, stat.S_IWRITE | stat.S_IREAD)
+    target.write_bytes(wav_bytes(REC["L3"], tone=99))
+    code, lines, out = env.view(film)
+    pos("changed wav in versions/1 -> fingerprint_mismatch naming it", out.kind == "fingerprint_mismatch"
+        and f"versions/1/{entries['L3']['wav']}" in out.message, lines[0])
+
+
+@control
+def voice_swap_keeps_times(env: Env):
+    film = imported_film(env, "vi-swap")
+    env.through(film)
+    was = {x["id"]: x["t0"] for x in resolved_of(film)["lines"]}
+
+    def swap(name, n):
+        d = rec_dir(env, name, {"L2": n})
+        code, lines, _ = tlrun("voice", film, "--import", d, "--swap", *env.common())
+        c2, l2, _ = env.through(film)
+        return {x["id"]: x["t0"] for x in resolved_of(film)["lines"]}, resolved_of(film)["lines"], f"{lines[0]} | {l2[0]}", code == c2 == 0
+    now, rows, msg, ok = swap("vi-swap-short", REC["L2"] - 14400)
+    neg("swap with a 0.3 s shorter L2 -> every line starts where it did, L2 has its new length",
+        ok and now == was and abs(rows[1]["dur_s"] - (REC["L2"] - 14400) / 48000) < 1e-6, f"{msg} | {now}")
+    now, rows, msg, ok = swap("vi-swap-long", REC["L2"] + 48000)
+    pos("swap with a 1 s longer L2 -> only the lines after it move, none overlaps", ok and now["L1"] == was["L1"]
+        and now["L2"] == was["L2"] and now["L3"] > was["L3"]
+        and all(b["t0"] >= a["t1"] + 0.0999 for a, b in zip(rows, rows[1:])), f"{msg} | {now}")
+    t = json.loads((film / "film.timeline.json").read_text(encoding="utf-8"))
+    for ln in t["tracks"]["narration"]:
+        if ln["id"] in ("L2", "L3"):
+            ln["text"] += "了"
+    kept = (film / "film.timeline.json").read_bytes()
+    (film / "film.timeline.json").write_text(json.dumps(t, ensure_ascii=False), encoding="utf-8")
+    tlrun("voice", film, "--import", rec_dir(env, "vi-swap-words", {"L2": REC["L2"] + 48000}, L2=wav_bytes(REC["L2"] + 48000, tone=7)), "--swap", *env.common())
+    env.static(film)
+    pos("two lines reworded, one retaken -> the other is still a TV-12 row", list(tv12(film)) == ["TV-12#voice/lines.json:L3"], str(list(tv12(film))))
+    (film / "film.timeline.json").write_bytes(kept)
+    code, lines, out = tlrun("voice", film, "--import", rec_dir(env, "vi-swap-a", {"L1": REC["L1"] - 4800}), "--swap", *env.common())
+    code, lines, out = tlrun("voice", film, "--import", rec_dir(env, "vi-swap-b", {"L4": REC["L4"] - 4800}), "--swap", *env.common())
+    pos("a second swap before resolve -> refused: the times on file are not these recordings'", code != 0 and "L1" in out.message, lines[0])
+    voice(env, film, rec_dir(env, "vi-swap-all"))
+    env.through(film)
+    d = env.root / "rec-vi-swap-none"
+    d.mkdir()
+    before = tree(film)
+    code, lines, out = tlrun("voice", film, "--import", d, "--swap", *env.common())
+    pos("swap with no recording in the folder -> refused, nothing written", code == CM.EXIT_REFUSED
+        and out.kind == "spec_invalid" and tree(film) == before, lines[0])
+
+
+@control
+def voice_estimated_refused(env: Env):
+    film = imported_film(env, "vi-est")
+    lj = lines_of(film)
+    lj["L3"] = {"est_dur": 2.5}
+    put_lines(film, lj)
+    code, lines, _ = env.through(film)
+    neg("one estimated line among imported -> checks still run", code == 0, lines[0])
+    code, lines, out = approve(env, film)
+    pos("approve refuses the one estimated line and only it", out.kind == "missing_required"
+        and "L3 duration is estimated (est_dur)" in out.message and "L1 " not in out.message
+        and not (film / "versions").exists(), lines[0])
+
+
+@control
+def voice_changed_wav(env: Env):
+    film = imported_film(env, "vi-stale")
+    entry = lines_of(film)["L2"]
+    wav = film / entry["wav"]
+    good = wav.read_bytes()
+    code, lines, _ = env.through(film)
+    neg("before the change: 0 blocking, VALID", code == 0 and not tv12(film) and not tv12(film, "timed"), lines[0])
+    env.view(film)
+    wav.write_bytes(wav_bytes(REC["L2"] + 4800, tone=2))
+    # the change happens after static + resolve + timed: every later step must still say so
+    code, lines, out = approve(env, film, brief=False)
+    pos("approve on a VALID draft with a changed wav -> refused naming the line", out.kind == "missing_required"
+        and f"L2: {entry['wav']} differs from wav_nsha" in out.message and not (film / "versions").exists(), lines[0])
+    code, lines, out = env.resolve(film)
+    pos("resolve with a changed wav -> voice_mismatch naming the line", out.kind == "voice_mismatch"
+        and f"L2: {entry['wav']} differs from wav_nsha" in out.message, lines[0])
+    code, lines, _ = env.timed(film)
+    r = tv12(film, "timed").get("TV-12#voice/lines.json:L2") or {}
+    pos("validate --timed with a changed wav -> blocking TV-12 row for L2", code == CM.EXIT_BLOCKING
+        and r.get("bucket") == "blocking" and "differs from wav_nsha" in r.get("measured", "")
+        and list(tv12(film, "timed")) == ["TV-12#voice/lines.json:L2"], f"exit {code}; {r.get('measured')}")
+    code, lines, _ = env.static(film)
+    r = tv12(film).get("TV-12#voice/lines.json:L2") or {}
+    pos("validate --static with a changed wav -> blocking TV-12 row for L2", code == CM.EXIT_BLOCKING
+        and r.get("bucket") == "blocking" and r.get("measured", "").startswith("L2: ")
+        and list(tv12(film)) == ["TV-12#voice/lines.json:L2"], f"exit {code}; {r.get('measured')}")
+    wav.unlink()
+    code, lines, _ = env.static(film)
+    r = tv12(film).get("TV-12#voice/lines.json:L2") or {}
+    pos("missing recorded wav -> blocking row for L2", code == CM.EXIT_BLOCKING
+        and f"L2: recorded wav {entry['wav']} is missing" == r.get("measured"), f"exit {code}; {r.get('measured')}")
+    wav.write_bytes(good)
+    lj = lines_of(film)
+    lj["L2"]["dur_s"] = 1.5
+    put_lines(film, lj)
+    code, lines, _ = env.static(film)
+    r = tv12(film).get("TV-12#voice/lines.json:L2") or {}
+    pos("dur_s edited by hand, wav intact -> blocking row for L2", code == CM.EXIT_BLOCKING
+        and "dur_s 1.5 but" in r.get("measured", ""), f"exit {code}; {r.get('measured')}")
+    lj["L2"]["dur_s"] = entry["dur_s"]
+    put_lines(film, lj)
+    code, lines, _ = env.through(film)
+    neg("restored wav and length -> 0 blocking", code == 0 and not tv12(film), lines[0])
+
+
+@control
+def voice_refused_input(env: Env):
+    film = make_film(env.films, "vi-bad", V(fix_c1), clips=S2_PROG)
+    before = tree(film)
+    n = REC["L2"]
+    float_wav = bytearray(wav_bytes(n))
+    float_wav[20:22] = (3).to_bytes(2, "little")  # format tag 3 = IEEE float
+    twelve = bytearray(wav_bytes(n))
+    twelve[34:36] = (12).to_bytes(2, "little")  # bitsPerSample 12 in a 2-byte container: `wave` reads it as 16-bit
+    junk = b"\x01\x02" * 40
+    short_data = bytearray(wav_bytes(n))
+    short_data[40:44] = (2 * n - 4800).to_bytes(4, "little")  # data size too small: samples left over after it
+    cases = [
+        ("12-bit", bytes(twelve), "L2.wav: 48000 Hz, 1 channel(s), 12-bit"),
+        ("bytes after data", wav_bytes(n) + junk, "L2.wav: 80 byte(s) after the data chunk are not a chunk"),
+        ("data size smaller than the samples", bytes(short_data),
+         "L2.wav: 4800 byte(s) after the data chunk are not a chunk"),
+        ("cut-off trailing chunk", wav_bytes(n) + b"LIST" + (1000).to_bytes(4, "little") + b"INFO",
+         "L2.wav: 12 byte(s) after the data chunk are not a chunk"),
+        ("44.1 kHz", wav_bytes(n, rate=44100), "L2.wav: 44100 Hz, 1 channel(s), 16-bit"),
+        ("stereo", wav_bytes(n, channels=2), "L2.wav: 48000 Hz, 2 channel(s), 16-bit"),
+        ("24-bit", wav_bytes(n, width=3), "L2.wav: 48000 Hz, 1 channel(s), 24-bit"),
+        ("float samples", bytes(float_wav), "L2.wav: not a readable PCM WAV"),
+        ("not a wav", b"ID3 not a wave file", "L2.wav: not a readable PCM WAV"),
+        ("zero-length file", b"", "L2.wav: zero-length file"),
+        ("no audio frames", wav_bytes(0), "L2.wav: 0 audio frames"),
+        ("truncated", wav_bytes(n)[:-1000], "L2.wav: truncated"),
+        ("missing", None, "L2.wav: missing"),
+    ]
+    for name, data, said in cases:
+        code, lines, out = voice(env, film, rec_dir(env, "vi-bad", L2=data))
+        pos(f"voice import refuses {name} and writes nothing", code == CM.EXIT_REFUSED and out.kind == "spec_invalid"
+            and said in out.message and "48 kHz mono 16-bit PCM WAV" in out.message and tree(film) == before,
+            f"{out.kind}: {out.message}")
+    code, lines, out = voice(env, film, rec_dir(env, "vi-bad", L2=wav_bytes(n, rate=44100),
+                                                L4=wav_bytes(REC["L4"], channels=2)))
+    pos("voice import names every refused file at once", "L2.wav" in out.message and "L4.wav" in out.message
+        and tree(film) == before, out.message)
+    code, lines, out = voice(env, film, rec_dir(env, "vi-bad"))
+    neg("voice import accepts the four good files", code == 0 and set(lines_of(film)) == set(REC), lines[0])
+
+    def chunk(cid: bytes, body: bytes) -> bytes:
+        return cid + len(body).to_bytes(4, "little") + body + b"\x00" * (len(body) & 1)
+
+    trailing = chunk(b"LIST", b"INFOISFT\x06\x00\x00\x00Lavf1\x00") + chunk(b"bext", bytes(603))  # bext: odd size
+    code, lines, out = voice(env, film, rec_dir(env, "vi-bad", L2=wav_bytes(n, tone=2) + trailing))
+    neg("voice import accepts LIST and bext chunks after data", code == 0 and lines_of(film)["L2"]["dur_s"]
+        == round(n / 48000, 6), lines[0])
+
+
+@control
+def voice_reworded(env: Env):
+    """A recording belongs to the words it was recorded from."""
+    from _tl import approve as AP
+    from _tl import validate_timed as VT
+    base = V(fix_c1, lambda t: t["tracks"]["narration"][2].update(say="caf\u00e9 第三句"))
+    film = imported_film(env, "vi-words", base)
+    src = env.root / "rec-vi-words"
+    code, lines, _ = env.through(film)
+    neg("imported words unchanged -> no TV-12", code == 0 and not tv12(film) and not tv12(film, "timed"), lines[0])
+    original = read_timeline(film)
+
+    def edited(*muts) -> dict:
+        t = copy.deepcopy(original)
+        for m in muts:
+            m(t["tracks"]["narration"])
+        write_timeline(film, t)
+        return t
+
+    edited(lambda nar: nar[2].update(text="畫面上改了字幕", say="  cafe\u0301 第三句 "))
+    code, lines, _ = env.static(film)
+    neg("text changed but `say` is the same words (NFD, outer spaces) -> no TV-12", code == 0 and not tv12(film), lines[0])
+    edited(lambda nar: nar[2].update(say="換了一句唸法"))
+    env.static(film)
+    pos("`say` changed -> TV-12 for that line", list(tv12(film)) == ["TV-12#voice/lines.json:L3"], str(list(tv12(film))))
+    t = edited(lambda nar: nar[1].update(text="第二句改過了"))
+    code, lines, _ = env.static(film)
+    r = tv12(film).get("TV-12#voice/lines.json:L2") or {}
+    pos("validate --static after rewording -> blocking TV-12 row for L2 only", code == CM.EXIT_BLOCKING
+        and r.get("bucket") == "blocking" and "words changed" in r.get("measured", "")
+        and list(tv12(film)) == ["TV-12#voice/lines.json:L2"], f"exit {code}; {r.get('measured')}")
+    code, lines, out = env.resolve(film)
+    pos("resolve after rewording -> refused", code == CM.EXIT_REFUSED and out.kind == "not_current", lines[0])
+    gate, tl.CU.static_ok = tl.CU.static_ok, lambda *a: None  # past the static gate, resolve's own check is reached
+    try:
+        code, lines, out = env.resolve(film)
+    finally:
+        tl.CU.static_ok = gate
+    pos("resolve's own check names the reworded line", out.kind == "voice_mismatch"
+        and "L2: the line's words changed" in out.message, lines[0])
+    code, lines, out = approve(env, film, brief=False)
+    pos("approve after rewording -> refused, no version", code == CM.EXIT_REFUSED and not (film / "versions").exists(),
+        lines[0])
+    # through the CLI a reworded timeline stops earlier (stale files), so the last two layers are asked directly
+    res = resolved_of(film)
+    rows = VT.run_timed(film, res, t, tl.load_rules(env.rules), tl.C.load_index(env.lib))["rows"]
+    pos("validate --timed evaluator after rewording -> blocking TV-12 row for L2",
+        [(x["id"], x["bucket"]) for x in rows if x["check"] == "TV-12"] == [("TV-12#voice/lines.json:L2", "blocking")],
+        str([x["id"] for x in rows if x["check"] == "TV-12"]))
+    missing = AP.tv18(film, t, res, "user", None)
+    pos("approve's own check names the reworded line", any(m.startswith("L2: the line's words changed") for m in missing),
+        "; ".join(missing)[:300])
+
+    t = edited(lambda nar: nar[1].update(text="第二句改過了"), lambda nar: nar[3].update(text="第四句也改了"))
+    (src / "L4.wav").write_bytes(wav_bytes(REC["L4"], tone=88))  # L4 retaken, L2 not
+    code, lines, out = voice(env, film, src)
+    named = [n for n in out.notes if n.startswith("words changed but the recording did not")]
+    pos("import again: names the reworded line whose wav did not change, not the retaken one", code == 0
+        and len(named) == 1 and named[0].endswith(": L2") and "words changed but" in lines[4], lines[4])
+    code, lines, _ = env.through(film)
+    neg("import again accepts the current words -> 0 blocking", code == 0 and not tv12(film), lines[0])
+    code, lines, out = voice(env, film, src)
+    neg("import once more -> nothing to name", code == 0 and "words changed" not in lines[4], lines[4])
+
+
+@control
+def voice_bad_recording_beside_blocking_rows(env: Env):
+    film = imported_film(env, "vi-early")
+    wav = film / lines_of(film)["L2"]["wav"]
+    wav.write_bytes(wav_bytes(REC["L2"], tone=55))
+    good = read_timeline(film)
+    bad = copy.deepcopy(good)
+    clip_of(bad, "S2")["dur"]["pad_after"] = -1
+    write_timeline(film, bad)
+    code, lines, out = env.static(film)
+    pos("blocking schema row + bad recording -> both listed", code == CM.EXIT_BLOCKING
+        and any("later checks not run (they would" in n for n in out.notes)
+        and list(tv12(film)) == ["TV-12#voice/lines.json:L2"], f"{list(tv12(film))} {lines[4]}")
+    write_timeline(film, good)
+    (film / "assets" / "sidebar.png").unlink()
+    code, lines, out = env.static(film)
+    pos("blocking asset row + bad recording -> both listed", code == CM.EXIT_BLOCKING
+        and any(n.startswith("asset rows are blocking") for n in out.notes)
+        and list(tv12(film)) == ["TV-12#voice/lines.json:L2"], f"{list(tv12(film))} {lines[4]}")
+
+
+@control
+def voice_copy_rehash(env: Env):
+    """The wav is replaced after approve's TV-18 read and before its copy into the version."""
+    from _tl import approve as AP
+    film = imported_film(env, "vi-race")
+    target = film / lines_of(film)["L3"]["wav"]
+    env.through(film)
+    env.view(film)
+    real = AP.shutil
+
+    def racing_copy(src, dst, *a, **kw):
+        if Path(src) == target:
+            target.write_bytes(wav_bytes(REC["L3"], tone=66))
+        return real.copyfile(src, dst, *a, **kw)
+
+    AP.shutil = types.SimpleNamespace(copyfile=racing_copy, copytree=real.copytree, ignore_patterns=real.ignore_patterns)
+    try:
+        code, lines, out = approve(env, film, brief=False)
+    finally:
+        AP.shutil = real
+    pos("wav replaced during approve -> refused naming it, no version", out.kind == "missing_required"
+        and "(changed during approve)" in out.message and not (film / "versions" / "1").exists(), lines[0])
+
+
+@control
+def voice_absent_from_version(env: Env):
+    """works ignores *.wav, so a version's recordings can be absent on a fresh checkout: not tampering."""
+    film = imported_film(env, "vi-absent")
+    env.through(film)
+    code, lines, _ = approve(env, film)
+    if code != 0:
+        raise RuntimeError(f"fixture vi-absent: approve failed: {lines[0]}")
+    vdir = film / "versions" / "1"
+    wavs = sorted((vdir / "voice").glob("*.wav"))
+    kept = {p: p.read_bytes() for p in wavs}
+
+    def remove(*paths):
+        for p in paths:
+            os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
+            p.unlink()
+
+    def restore():
+        for p, data in kept.items():
+            if not p.is_file():
+                p.write_bytes(data)
+
+    def warned(lines, count=1) -> bool:
+        return (f"version 1 NOT fully verified: {count} recording(s) absent" in lines[4]
+                and "copying the recordings back" in lines[4])
+
+    code, lines, _ = env.view(film)
+    neg("all version wavs present -> nothing said", code == 0 and "fully verified" not in lines[4], lines[4])
+    remove(wavs[2])
+    for name, run in (("validate --static", env.static), ("resolve", env.resolve), ("validate --timed", env.timed),
+                      ("view", env.view), ("at", lambda f: tlrun("at", f, "1.5"))):
+        code, lines, _ = run(film)
+        pos(f"one recording absent from the version: {name} goes on and says not verified", code == 0 and warned(lines),
+            lines[4])
+    remove(*[p for p in wavs if p.is_file()])
+    code, lines, _ = env.view(film)
+    pos("all recordings absent -> the count is 4", code == 0 and warned(lines, 4), lines[4])
+    t = read_timeline(film)
+    clip_of(t, "S2")["headline"] = "看懂這次怎麼做出來"
+    write_timeline(film, t)
+    env.through(film)
+    code, lines, _ = approve(env, film)
+    pos("approve of the next version goes on and names version 1", code == 0 and warned(lines, 4)
+        and (film / "versions" / "2" / "approval.json").is_file(), f"{lines[0]} | {lines[4]}")
+    code, lines, _ = tlrun("readback", film, "1", "2")
+    pos("readback goes on and names version 1", code == 0 and warned(lines, 4), f"{lines[0]} | {lines[4]}")
+    restore()
+    code, lines, _ = env.view(film)
+    neg("recordings copied back -> verified again, nothing said", code == 0 and "fully verified" not in lines[4], lines[4])
+
+    remove(wavs[0])
+    clip = vdir / "clips" / "S2.js"
+    text = clip.read_bytes()
+    remove(clip)
+    code, lines, out = env.view(film)
+    pos("another file missing beside an absent recording -> refused", out.kind == "fingerprint_mismatch"
+        and "versions/1/clips/S2.js" in out.message, lines[0])
+    clip.write_bytes(text)
+    os.chmod(wavs[1], stat.S_IWRITE | stat.S_IREAD)
+    wavs[1].write_bytes(wav_bytes(REC["L2"], tone=44))
+    code, lines, out = env.view(film)
+    pos("a present, different recording beside an absent one -> refused, hint does not send you to git",
+        out.kind == "fingerprint_mismatch" and f"versions/1/voice/{wavs[1].name}" in out.message
+        and "copy the recording back" in out.hint and "from git" not in out.hint, f"{lines[0]} | {out.hint}")
+    code, lines, out = tlrun("mark", film, "--abandoned", "--version", "1", "--note", "錄音對不上", *env.common())
+    state = json.loads((film / "state.json").read_text(encoding="utf-8"))
+    pos("mark --abandoned works on the version that fails verification", code == 0
+        and state["versions"][0]["state"] == "ABANDONED" and "version 1 fails verification" in lines[4],
+        f"{lines[0]} | {lines[4]}")
+    code, lines, _ = env.view(film)
+    neg("after abandoning it, commands run again", code == 0, lines[0])
+
+
+@control
+def voice_twice(env: Env):
+    film = imported_film(env, "vi-twice")
+    src = env.root / "rec-vi-twice"
+    first = tree(film)
+    stamp = (film / "voice" / "lines.json").stat().st_mtime_ns
+    code, lines, out = voice(env, film, src)
+    neg("import twice -> identical bytes (state.json included), nothing rewritten", code == 0 and tree(film) == first
+        and (film / "voice" / "lines.json").stat().st_mtime_ns == stamp and "0 wav(s) copied" in lines[0]
+        and "voice/lines.json unchanged" in lines[0], lines[0])
+    (src / "L1.wav").write_bytes(wav_bytes(REC["L1"], tone=77))
+    code, lines, out = voice(env, film, src)
+    pos("import after one source changed -> lines.json and one copy differ", code == 0 and tree(film) != first
+        and "1 wav(s) copied" in lines[0] and "voice/lines.json written" in lines[0], lines[0])
+    lj = lines_of(film)
+    lj["L9"] = {"est_dur": 1.0}
+    put_lines(film, lj)
+    code, lines, out = voice(env, film, src)
+    pos("entry of a line that no longer exists -> dropped and named", code == 0 and "L9" not in lines_of(film)
+        and "dropped entries of lines not in the timeline: L9" in lines[4], lines[4])
+    neg("no stale entry -> no dropped note", "dropped entries" not in voice(env, film, src)[1][4])
+
+
+@control
+def voice_shape(env: Env):
+    from _tl import model as M
+    ids_ = ["L1"]
+    ok = {"state": "imported", "wav": "voice/L1-imp0123abcd.wav", "wav_nsha": "a" * 64, "dur_s": 1.234567, "key": None,
+          "words_nsha": "b" * 64}
+
+    def said(entry) -> str:
+        return " | ".join(r["measured"] for r in M.validate_lines_json({"schema_version": 1, "lines": {"L1": entry}}, ids_))
+
+    for name, entry, want in (
+            ("est_dur and state", dict(ok, est_dur=2.0), "est_dur and state together"),
+            ("est_dur beside tool keys, no state", {"est_dur": 2.0, "wav": ok["wav"]}, "'est_dur': 2.0, 'wav'"),
+            ("state checked", dict(ok, state="checked"), "unknown state 'checked'"),
+            ("unknown key", dict(ok, transcript="x"), "keys ['dur_s', 'key', 'state', 'transcript'"),
+            ("key missing", {k: v for k, v in ok.items() if k != "wav_nsha"},
+             "keys ['dur_s', 'key', 'state', 'wav', 'words_nsha']"),
+            ("short words hash", dict(ok, words_nsha="abc"), "words_nsha 'abc'"),
+            ("wav outside voice/", dict(ok, wav="voice/../L1-imp0123abcd.wav"), "wav 'voice/../"),
+            ("wav of another line", dict(ok, wav="voice/L2-imp0123abcd.wav"), "wav 'voice/L2"),
+            ("short hash", dict(ok, wav_nsha="abc"), "wav_nsha 'abc'"),
+            ("zero length", dict(ok, dur_s=0), "dur_s 0"),
+            ("key not null", dict(ok, key="k"), "key 'k'")):
+        got = said(entry)
+        pos(f"lines.json shape rejects {name}", want in got, got)
+    neg("lines.json shape accepts the imported entry", said(ok) == "", said(ok))
+    neg("lines.json shape accepts est_dur", said({"est_dur": 2.0}) == "", said({"est_dur": 2.0}))
+    film = imported_film(env, "vi-mix")
+    lj = lines_of(film)
+    lj["L1"]["est_dur"] = 3.0
+    put_lines(film, lj)
+    code, lines, _ = env.static(film)
+    pos("validate --static rejects the mix on the film", code == CM.EXIT_BLOCKING
+        and any(r["measured"] == "est_dur and state together" for r in rows_of(film)), lines[0])
+
+
+def ends_on_line(early: float = 0.0):
+    def m(t):
+        t["tracks"]["picture"] = [c for c in t["tracks"]["picture"] if c["id"] != "E1"]
+        clip_of(t, "S2")["dur"] = ({"anchor": "line:L4.end", "offset": -early} if early
+                                  else {"lines": "L2-L4"})
+    return m
+
+
+@control
+def off_grid_last_line(env: Env):
+    """A real length is not a whole number of frames: the last clip's end must not be rounded back under its line."""
+    # L4 starts at 10.6 s; 2.01 s ends at 12.61 s = frame 378.3 (rounds down), 2.02 s at 378.6 (rounds up)
+    base = {"L1": 144000, "L2": 96000, "L3": 120000}
+    for name, l4, e_f, noted in (("down", 96480, 379, True), ("up", 96960, 379, False), ("grid", 96000, 378, False)):
+        film = imported_film(env, f"og-{name}", V(fix_c1, ends_on_line()), dict(base, L4=l4))
+        code, lines, _ = env.through(film)
+        res = resolved_of(film)
+        last = res["picture"][-1]
+        line = res["lines"][-1]
+        ok = (code == 0 and last["e_f"] == e_f and res["last_f"] == e_f and line["dur_s"] == round(l4 / 48000, 6)
+              and last["e"] == e_f / 30 and last["d_author"] == (e_f - last["t0_f"]) / 30
+              and any("rounded up" in x for x in res["notes"]) is noted
+              and not [r for r in rows_of(film, "timed") if r["id"].startswith("TV-19#L")])
+        (pos if noted else neg)(f"off-grid last line ({name}): end frame {e_f}, true dur_s kept, no TV-19", ok,
+                                f"{lines[0]} | e_f {last['e_f']} last_f {res['last_f']} dur {line['dur_s']} {res['notes']}")
+    film = imported_film(env, "og-cut", V(fix_c1, ends_on_line(0.2)), dict(base, L4=96480))
+    code, lines, _ = env.through(film)
+    pos("TV-19 still blocks when the authored end does not cover the line", code == CM.EXIT_BLOCKING
+        and any(r["id"] == "TV-19#L4" and r["bucket"] == "blocking" for r in rows_of(film, "timed")), lines[0])
+    res = resolved_of(film)  # authored end 12.41 s = frame 372.3: not the line's doing, so half-up stands
+    neg("authored end short of the line -> frame 372, not rounded up", res["last_f"] == 372
+        and res["picture"][-1]["e_f"] == 372 and not any("rounded up" in x for x in res["notes"]),
+        f"last_f {res['last_f']} {res['notes']}")
+
+    film = make_film(env.films, "og-est", V(fix_c1, ends_on_line()), clips=S2_PROG,
+                     est={"L1": 3.0, "L2": 2.0, "L3": 2.5, "L4": 2.01})
+    code, lines, _ = env.through(film)
+    res = resolved_of(film)
+    neg("estimated last line -> half-up as before (frame 378, no note, TV-19#L4)", res["last_f"] == 378
+        and not any("rounded up" in x for x in res["notes"])
+        and any(r["id"] == "TV-19#L4" for r in rows_of(film, "timed")), f"last_f {res['last_f']} {res['notes']}")
+
+    def ov(oid: str, z: int, offset: float = 0.0):
+        return add_clip({"id": oid, "role": "overlay", "at": 11.0,
+                         "dur": {"anchor": "clip:S2.end", "offset": offset} if offset else {"anchor": "clip:S2.end"},
+                         "z": z, "freedom": "guided", "device": {"family": "text-treatment"},
+                         "motion_intent": ["字幕條淡入"]}, track="overlay")
+
+    film = imported_film(env, "og-ovl", V(fix_c1, ends_on_line(), ov("O1", 1), ov("O2", 2, -0.5)), dict(base, L4=96480))
+    code, lines, _ = env.through(film)
+    res = resolved_of(film)
+    got = {o["id"]: (o["e_f"], o["e"], o["d"]) for o in res["overlay"]}
+    pos("overlay ending where the last clip ends takes the same frame", code == 0 and res["last_f"] == 379
+        and got["O1"] == (379, 379 / 30, (379 - 330) / 30), f"{lines[0]} | {got}")
+    neg("overlay ending 0.5 s before that keeps its own frame", got["O2"][0] == 363, str(got))
+
+
+@control
+def film_arg_is_a_file(env: Env):
+    """Proposal 2026-12-01 item 2: `validate <film>/film.timeline.json --timed` raised FileExistsError [WinError 183]."""
+    film = make_film(env.films, "asfile", V(fix_c1), clips=S2_PROG)
+    before = tree(film)
+    code, lines, out = tlrun("validate", film / "film.timeline.json", "--timed", *env.common())
+    pos("film argument is the timeline file -> spec_invalid naming the folder, nothing written",
+        code == CM.EXIT_REFUSED and out.kind == "spec_invalid" and "not the film folder" in out.message
+        and film.as_posix() in (out.hint or "") and "FileExistsError" not in lines[0] and tree(film) == before,
+        f"{lines[0]} | {out.hint}")
+    code, lines, out = env.static(film)
+    neg("film argument is the folder -> runs", code == 0, lines[0])
+
+
 @control
 def inv7_index(env: Env):
     lib = make_lib(env.root / "lib-inv7", [comp("motif.carded", card="T02", card_tier="unverified"), comp("motif.bare")],
@@ -2100,7 +2710,8 @@ def br14_single_source(env: Env):
 
 
 # PSM 5.1 TL-0 rows, plus readback (works contract W-5; ~/.claude/references/shared-design-layer-design.md WC-2 step 4)
-TL0_SUBCOMMANDS = ["validate", "resolve", "view", "approve", "at", "mark", "readback", "index"]
+# and `voice --import` (PSM 8.1.3, built ahead of the rest of TL-1)
+TL0_SUBCOMMANDS = ["validate", "resolve", "view", "approve", "at", "mark", "readback", "index", "voice"]
 
 
 @control

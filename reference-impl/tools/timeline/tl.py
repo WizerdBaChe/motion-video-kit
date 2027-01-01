@@ -1,6 +1,6 @@
 """Timeline layer CLI (PSM 5.1). Format and timing checked; pictures not judged.
 
-python -X utf8 tools/timeline/tl.py <validate --static|validate --timed|resolve|view|approve|at|mark|index> ...
+python -X utf8 tools/timeline/tl.py <validate --static|validate --timed|resolve|view|approve|at|mark|index|voice> ...
 """
 from __future__ import annotations
 
@@ -24,15 +24,17 @@ from _tl import resolve as R  # noqa: E402
 from _tl import state as S  # noqa: E402
 from _tl import validate_static as VS  # noqa: E402
 from _tl import validate_timed as VT  # noqa: E402
+from _tl import voice as VO  # noqa: E402
 from _tl.common import (EXIT_BLOCKING, EXIT_INCOMPLETE, EXIT_OK, EXIT_REFUSED, Internal, NotCurrent, Outcome,  # noqa: E402
-                        SpecInvalid, TlArgParser, TlError, clean_tmp, dumps, film_write, last_line, posix, read_json)
+                        SpecInvalid, TlArgParser, TlError, VoiceMismatch, clean_tmp, dumps, film_write, last_line,
+                        posix, read_json)
 from _tl.lock import FilmLock  # noqa: E402
 from _tl.nhash import file_nsha  # noqa: E402
 from _tl.rules import DEFAULT_RULES, load_rules  # noqa: E402
 from _tl.view import render_view  # noqa: E402
 
 LIB = Path(__file__).resolve().parent
-TL0_COMMANDS = ["validate", "resolve", "view", "approve", "at", "mark", "readback", "index"]  # readback: works W-5
+TL0_COMMANDS = ["validate", "resolve", "view", "approve", "at", "mark", "readback", "index", "voice"]  # readback: W-5
 
 
 def build_parser():
@@ -82,6 +84,13 @@ def build_parser():
     sp = sub.add_parser("index", help="rebuild components/INDEX.md and index.json; --check exits 1 when stale")
     sp.add_argument("--check", action="store_true")
     common(sp)
+    sp = sub.add_parser("voice", help="import recorded narration: <dir>/<line_id>.wav -> voice/lines.json")
+    sp.add_argument("film")
+    sp.add_argument("--import", dest="import_dir", required=True, metavar="DIR",
+                    help="folder with one 48 kHz mono 16-bit PCM WAV per narration line")
+    sp.add_argument("--swap", action="store_true",
+                    help="replace only the lines DIR holds; every other line keeps its recording and its start time")
+    common(sp)
     return p
 
 
@@ -113,7 +122,8 @@ class Ctx:
         self.out.notes += S.recover(self.film, self.state)
         if json.dumps(self.state, sort_keys=True) != before:
             S.save_state(self.film, self.state)
-        S.verify_versions(self.film, self.state)
+        # mark --abandoned is how a failing version leaves the record, so it reports the failure and goes on
+        self.out.notes += S.verify_versions(self.film, self.state, refuse=self.ns.cmd != "mark")
         self.cur = VS.current_inputs(self.film, self.rules, self.index)
         self.out.notes += S.sync_draft(self.state, self.cur)
 
@@ -159,6 +169,10 @@ def cmd_validate_static(ctx: Ctx, out: Outcome):
         out.notes.append("defaults applied: " + ", ".join(r["defaults_applied"]))
     if r["decisions_unset"]:
         out.notes.append("decisions unset: " + ", ".join(r["decisions_unset"]))
+    narration = M.tracks(ctx.timeline())["narration"]
+    n_recorded = VO.recording_problems(ctx.film, M.lines_json_obj(ctx.film), narration)[1]
+    if n_recorded:
+        out.notes.append(f"imported recordings read: {n_recorded}")
     if s["blocking"] == 0:
         out.notes.append(f"next: tl.py resolve {posix(ctx.film)}")
     out.outputs = {"validate": posix(ctx.film / "build" / "validate.json"), "written": written}
@@ -176,9 +190,13 @@ def cmd_resolve(ctx: Ctx, out: Outcome):
         bad = M.validate_lines_json(lj, [ln["id"] for ln in t["narration"]])
         if bad:
             raise SpecInvalid(f"voice/lines.json: {bad[0]['measured']}", hint="fix voice/lines.json (PSM 4.4)")
+        stale = VO.recording_problems(ctx.film, lj, t["narration"])[0]
+        if stale:
+            raise VoiceMismatch("voice/lines.json: " + "; ".join(f"{lid}: {why}" for lid, why in stale),
+                                hint=f"run tl.py voice {posix(ctx.film)} --import <dir> again")
     src = R.line_durations(t["narration"], lj)
     inputs = {k: ctx.cur[k] for k in CU.RESOLVED_FIELDS}
-    res = R.resolve(ctx.film, obj, src, inputs=inputs)
+    res = R.resolve(ctx.film, obj, src, inputs=inputs, starts=R.kept_starts(lj))
     p = ctx.film / "build" / "timeline.resolved.json"
     film_write(ctx.film, p, dumps(res))
     est = sum(1 for ln in res["lines"] if ln["estimated"])
@@ -207,7 +225,7 @@ def cmd_validate_timed(ctx: Ctx, out: Outcome):
     p = ctx.film / "build" / "validate.json"
     film_write(ctx.film, p, dumps(v))
     s = tm["summary"]
-    out.steps = [("TV-2", True), ("TV-4b", True), ("TV-7", True), ("TV-10", True), ("TV-14", True), ("TV-19", True)]
+    out.steps = [(x, True) for x in ("TV-2", "TV-4b", "TV-7", "TV-10", "TV-12", "TV-14", "TV-19", "TV-20")]
     out.result_line = f"{s['blocking']} blocking, {s['look']} need a look, {s['info']} info, {s['undetermined']} undetermined"
     out.check_line = _check_line(s, posix(p))
     if s["blocking"] == 0:
@@ -260,6 +278,38 @@ def cmd_approve(ctx: Ctx, out: Outcome):
     S.stamp(ctx.state, "approve", dict(S.draft_inputs(ctx.cur), version=appr["n"], by=ctx.ns.by))
 
 
+def cmd_voice(ctx: Ctx, out: Outcome):
+    swap = None
+    if ctx.ns.swap:
+        p = ctx.film / "build" / "timeline.resolved.json"
+        if not p.is_file():
+            raise NotCurrent("--swap needs build/timeline.resolved.json: the times to keep", hint="run tl.py resolve first")
+        rows, held = read_json(p)["lines"], (M.lines_json_obj(ctx.film) or {}).get("lines") or {}
+        odd = [ln["id"] for ln in rows if abs(float((held.get(ln["id"]) or {}).get("dur_s") or -1) - ln["dur_s"]) > 1e-6]
+        if odd or [ln["id"] for ln in rows] != [ln["id"] for ln in M.tracks(ctx.timeline())["narration"]]:
+            raise NotCurrent("build/timeline.resolved.json was not made from the recordings now in voice/lines.json"
+                             + (f" ({', '.join(odd)})" if odd else " (other lines)"), hint="run tl.py resolve, then --swap")
+        swap = {ln["id"]: ln["t0"] for ln in rows}
+    r = VO.import_wavs(ctx.film, M.tracks(ctx.timeline())["narration"], Path(ctx.ns.import_dir), swap)
+    # the draft follows the lines.json just written, so a second identical import changes no byte of state.json either
+    ctx.cur = VS.current_inputs(ctx.film, ctx.rules, ctx.index)
+    ctx.out.notes += S.sync_draft(ctx.state, ctx.cur)
+    out.steps = [("read wavs", True), ("copies", True), ("lines.json", True)]
+    out.result_line = (f"{r['lines']} line(s) imported, {r['seconds']:.6g} s of speech; {len(r['copied'])} wav(s) copied; "
+                       f"voice/lines.json {'written' if r['lines_json_written'] else 'unchanged'}")
+    out.check_line = "Check: not run (import reads the wav files; run validate --static)"
+    if r["swapped"] is not None:
+        out.notes.append(f"swapped: {', '.join(r['swapped']) or 'none (same bytes)'}; every line keeps its start")
+    if r["dropped"]:
+        out.notes.append(f"dropped entries of lines not in the timeline: {', '.join(r['dropped'])}")
+    if r["words_changed_wav_same"]:
+        out.notes.append("words changed but the recording did not (accepted as is; retake if not meant): "
+                         + ", ".join(r["words_changed_wav_same"]))
+    out.notes.append(f"next: tl.py validate --static {posix(ctx.film)}")
+    out.outputs = {"lines": posix(ctx.film / "voice" / "lines.json")}
+    out.result = r
+
+
 def cmd_mark(ctx: Ctx, out: Outcome):
     S.transition(ctx.state, "abandon", version=ctx.ns.version, note=ctx.ns.note)
     S.save_state(ctx.film, ctx.state)
@@ -271,6 +321,7 @@ def cmd_mark(ctx: Ctx, out: Outcome):
 def cmd_readback(ns, out: Outcome):
     film = Path(ns.film)
     text, n_rows = RB.record(film, ns.n, ns.m)
+    out.notes += S.absent_recording_notes(film)
     p = film / "作者修改紀錄.md"
     old = p.read_text(encoding="utf-8").rstrip() + "\n\n" if p.is_file() else f"# {film.name} 作者修改紀錄\n\n"
     with FilmLock(film):
@@ -291,6 +342,7 @@ def cmd_at(ns, out: Outcome):
         raise NotCurrent(f"{posix(p)} is missing", hint=f"run tl.py resolve {posix(film)}")
     res = read_json(p)
     ans = AT.at(res, ns.seconds)
+    out.notes += S.absent_recording_notes(film)
     out.steps = [("read resolved", True), ("query", True)]
     out.result_line = AT.describe(ans)
     out.check_line = "Check: not run (read-only query)"
@@ -336,6 +388,9 @@ def run(argv: list[str]) -> tuple[int, Outcome]:
             raise SpecInvalid("no sub-command given", hint="see: python -X utf8 tl.py --help")
         out.command = ns.cmd
         out.film = posix(ns.film) if hasattr(ns, "film") else ""
+        if hasattr(ns, "film") and Path(ns.film).is_file():  # else the film lock's mkdir raises FileExistsError
+            raise SpecInvalid(f"the film argument is a file, not the film folder: {posix(ns.film)}",
+                              hint=f"pass the folder: {posix(Path(ns.film).parent)}")
         if ns.cmd == "at":
             cmd_at(ns, out)
         elif ns.cmd == "readback":
@@ -358,6 +413,8 @@ def run(argv: list[str]) -> tuple[int, Outcome]:
                         cmd_approve(ctx, out)
                     elif ns.cmd == "mark":
                         cmd_mark(ctx, out)
+                    elif ns.cmd == "voice":
+                        cmd_voice(ctx, out)
                 except NotCurrent:
                     # a refusal may still carry the state change it defines (VALID -> DRAFT on stale inputs)
                     ctx.close_state()

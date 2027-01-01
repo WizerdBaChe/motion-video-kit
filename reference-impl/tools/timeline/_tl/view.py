@@ -249,8 +249,11 @@ def render_view(film, resolved: dict, validate: dict, state: dict, timeline: dic
         if p["freedom"] == "guided":
             fixed.append("版面：" + ("已指定：" + _e(c["layout"]) if c.get("layout") else "放開"))
             cam = c.get("camera") or {}
-            for k in ("goal", "method", "move", "pace"):
+            for k in ("goal", "method", "kind", "move", "pace", "constraint"):
                 fixed.append(f"鏡頭 {k}：" + ("已指定 " + _e(cam[k]) if cam.get(k) else "放開"))
+            sh = c.get("shot") or {}
+            for k in ("size", "lens_mm", "focus", "key_light"):
+                fixed.append(f"構圖 {k}：" + ("已指定 " + _e(str(sh[k])) if sh.get(k) not in (None, "") else "放開"))
         for f in ("headline", "data", "visual"):
             if c.get(f):
                 fixed.append(f'{f}：{_e(c[f])}')

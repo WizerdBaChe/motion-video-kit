@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from . import defaults as D
 from . import model as M
+from . import voice as VO
 from .common import last_line, row, summarize
 from .components import Index
 from .messages_zh import zh
@@ -15,7 +16,9 @@ NOT_EXECUTED = "clip programs are not executed before TL-1"
 def run_timed(film, resolved: dict, timeline: dict, rules: Rules, index: Index, *, execute_clips: bool = False) -> dict:
     rows: list[dict] = []
     for name, fn in (("TV-2", _tv2), ("TV-4b", _tv4b), ("TV-7", _tv7), ("TV-10", _tv10), ("TV-14", _tv14),
-                     ("TV-19", _tv19), ("TV-20", _tv20)):
+                     ("TV-19", _tv19), ("TV-20", _tv20),
+                     ("TV-12", lambda res, tl, *_: VO.recording_rows(film, M.lines_json_obj(film),
+                                                                     M.tracks(tl)["narration"], "timed")[0])):
         try:
             rows += fn(resolved, timeline, rules, index)
         except Exception as e:  # one evaluator failing -> undetermined, others still run; exit 3 (PSM 5.2)

@@ -90,6 +90,16 @@ def finding(fid, window, severity="POLISH", kind="feel", ref="", where="headline
             "basis": {"kind": kind, "ref": ref}}
 
 
+def gate_line(film: Path, gate: str) -> str:
+    """What `status` says of one gate: its line and the `not filled in` lines under it, on one line."""
+    out, keep = [], False
+    for ln in run("status", film)[1].splitlines():
+        keep = ln.startswith(f"{gate}:") or (keep and ln.startswith("  "))
+        if keep:
+            out.append(ln.strip())
+    return " ".join(out)
+
+
 def provider_contracts() -> None:
     """Supply proposal G2 (~/.claude/tools/cross-contracts): what other repos use from this lab still exists under the
     same names, checked on THIS checkout (--root), so a rename on a feature branch fails here before the merge."""
@@ -140,6 +150,10 @@ def main() -> int:
         base = json.loads((film / "review" / "G2-1.findings.json").read_text(encoding="utf-8"))
         check("new G2 lists every window strip with its hash", "positive",
               code == 0 and {x["window"] for x in base["artefacts"]} == {"K-A", "T-A-B", "K-B"}, f"exit {code}")
+        # an unfilled round holds no BLOCKER and read as PASSED until 2026-12-22 (Q012 G1-2, 15 windows, none answered)
+        out = gate_line(film, "G2")
+        check("a round nobody filled in is UNFILLED, its windows named (build before: PASSED)", "positive",
+              out.startswith("G2: UNFILLED") and all(k in out for k in ("G2-1", "K-A", "K-B", "T-A-B")), out)
         good = copy.deepcopy(base)
         good["findings"] = [finding("G2-1-01", "K-A")]
         good["none"] = [{"window": "T-A-B", "looked_at": "cut lands on red->blue"},
@@ -147,6 +161,15 @@ def main() -> int:
         put(film, "G2-1.findings.json", good)
         code, out = run("check", film)
         check("clean round passes", "negative", code == 0, out.strip().splitlines()[-1])
+        out = gate_line(film, "G2")
+        check("every window answered and no BLOCKER -> PASSED", "negative", out.startswith("G2: PASSED "), out)
+        half = copy.deepcopy(good)
+        half["none"].pop()
+        put(film, "G2-1.findings.json", half)
+        out = gate_line(film, "G2")
+        check("one window left without a line -> UNFILLED, only that window named (build before: PASSED)", "positive",
+              out.startswith("G2: UNFILLED") and "K-B" in out and "K-A" not in out, out)
+        put(film, "G2-1.findings.json", good)
 
         def bad(name, mut, expect):
             doc = copy.deepcopy(good)
@@ -192,11 +215,20 @@ def main() -> int:
         code, out = run("check", film)
         check("declined POLISH with a reason, fixed BLOCKER", "negative", code == 0, out.strip().splitlines()[-1])
         code, out = run("status", film)
-        check("gate with a BLOCKER in its last round is OPEN", "positive", "G2: OPEN" in out, out.strip().splitlines()[2])
+        check("a BLOCKER answered as fixed with no later round is ANSWERED and says what is next (build before: OPEN)",
+              "positive", "G2: ANSWERED" in out and "then new G2" in out, gate_line(film, "G2"))
+        answered = (film / "review" / "G2-1.response.json").read_text(encoding="utf-8")
+        put(film, "G2-1.response.json", {"responses": [{"id": "G2-1-01", "status": "declined", "note": "keep the pace"}]})
+        check("gate with an unanswered BLOCKER in its last round is OPEN", "negative",
+              gate_line(film, "G2").startswith("G2: OPEN"), gate_line(film, "G2"))
+        (film / "review" / "G2-1.response.json").write_text(answered, encoding="utf-8")
 
         # ---- G0: the director edits the storyboard it was judged on; the round keeps its snapshot (P-4)
         run("new", film, "G0")
         g0 = json.loads((film / "review" / "G0-1.findings.json").read_text(encoding="utf-8"))
+        out = gate_line(film, "G0")
+        check("G0 has no windows: a round with no line at all is UNFILLED (build before: PASSED)", "positive",
+              out.startswith("G0: UNFILLED") and R.NO_LINE in out, out)
         g0["findings"] = [finding("G0-1-01", None, where="A", change="key 0.5 s later")]
         put(film, "G0-1.findings.json", g0)
         # M5: G0 output = storyboard findings + G0-concept.md + relations.json; a G0 round without the concept fails check
@@ -240,10 +272,36 @@ def main() -> int:
 
         # ---- G3: a re-render rewrites build/check.md; the round keeps its snapshot (P-4)
         (film / "build" / "check.md").write_text("blocking: FK-R-19\n", encoding="utf-8")
-        run("new", film, "G3")
+        code, out = run("new", film, "G3")
+        check("G3: `new` prints the page scan note and still opens the round without a render.json", "positive",
+              code == 0 and "pagescan: not in this render (no render.json)" in out, out[-300:])
         g3 = json.loads((film / "review" / "G3-1.findings.json").read_text(encoding="utf-8"))
+        code, out = run("check", film)
+        check("G3 has no windows: `check` refuses the unfilled round (build before: 0 problems)", "positive",
+              code == 1 and "G3-1.findings.json: " + R.NO_LINE in out and "INV-R9" in out, out.strip().splitlines()[0][:160])
+        g3["none"] = [{"window": None, "looked_at": " "}]
+        put(film, "G3-1.findings.json", g3)
+        out = gate_line(film, "G3")
+        check("G3 with a none entry that says nothing is still UNFILLED (build before: PASSED)", "positive",
+              out.startswith("G3: UNFILLED"), out)
         g3["none"] = [{"window": None, "looked_at": "check.md"}]
         put(film, "G3-1.findings.json", g3)
+        out = gate_line(film, "G3")
+        check("G3 looked at and nothing found -> PASSED", "negative", out.startswith("G3: PASSED "), out)
+        put(film, "G3-1.findings.json", dict(g3, author="maker"))
+        out = gate_line(film, "G3")
+        check("the same G3 round written by the maker is SELF_REVIEWED (build before: PASSED)", "positive",
+              out.startswith("G3: SELF_REVIEWED") and "--author director" in out, out)
+        code, out = run("new", film, "G3")
+        g3b = film / "review" / "G3-2.findings.json"
+        listed = json.loads(g3b.read_text(encoding="utf-8"))["artefacts"] if g3b.is_file() else []
+        check("the director's round lists what only the maker has seen (build before: refused, nothing new)", "positive",
+              code == 0 and [x["sha256"] for x in listed] == [x["sha256"] for x in g3["artefacts"]], out[:200])
+        g3b.unlink(missing_ok=True)
+        put(film, "G3-1.findings.json", g3)
+        code, out = run("new", film, "G3")
+        check("a director's own earlier round still leaves nothing new (INV-R7)", "negative",
+              code == 1 and "nothing new" in out, out[:200])
         (film / "build" / "check.md").write_text("blocking: none\n", encoding="utf-8")
         code, out = run("check", film)
         check("G3: check.md re-rendered after the findings still checks clean", "negative", code == 0,
@@ -268,6 +326,70 @@ def main() -> int:
               and all((wk / a["path"]).read_bytes() != b"stale lab check\n" for a in arts), str(arts))
         check("G3: with no render.json the lab build/ folder is used", "negative",
               R.render_dir(film) == film / "build", str(R.render_dir(film)))
+        # a later version renders in page_v<n>/ beside the old page/ (S9 v3, 2026-12-24: G3 would have read v1's check.md)
+        vk = root / "works-item-versions"
+        t0 = 1_700_000_000
+        for i, d in enumerate(("page_v2", "page", "page_v3")):      # page_v2 is the oldest render, page_v3 the newest
+            (vk / d).mkdir(parents=True)
+            for n, body in (("render.json", "{}"), ("check.md", f"check of {d}\n"), ("sheet_1fps.png", d)):
+                (vk / d / n).write_text(body, encoding="utf-8")
+            os.utime(vk / d / "render.json", (t0 + i, t0 + i))
+        arts = R.current_artefacts(vk, "G3")
+        check("G3: a later version's page_v3/ render wins over page/ when its render.json is newest", "positive",
+              R.render_dir(vk) == vk / "page_v3"
+              and any((vk / a["path"]).read_text(encoding="utf-8") == "check of page_v3\n" for a in arts
+                      if Path(a["path"]).stem.startswith("check")), str(R.render_dir(vk)))
+        (vk / "page_v3_backup").mkdir()
+        (vk / "page_v3_backup" / "render.json").write_text("{}", encoding="utf-8")      # newest of all, not a version
+        check("G3: a folder that only starts with page_v is no version, even with the newest render.json", "negative",
+              R.render_dir(vk) == vk / "page_v3", str(R.render_dir(vk)))
+        shutil.rmtree(vk / "page_v3_backup")
+        os.utime(vk / "page" / "render.json", (t0 + 9, t0 + 9))
+        check("G3: a re-rendered page/ still wins over older page_v2/ and page_v3/", "negative",
+              R.render_dir(vk) == vk / "page", str(R.render_dir(vk)))
+
+        # ---- G3 takes the page scan the render recorded as read (user ruling R-G3 2026-12-12: listed, never blocks)
+        (wk / "page" / "final.pagescan.md").write_text("QF-6 float-y 2 rows\n", encoding="utf-8")
+        scan_rec = {"status": "read", "md": "final.pagescan.md", "json": "final.pagescan.json",
+                    "listed": {"QF-6": 2, "QF-2": 1}, "undetermined": []}
+        (wk / "page" / "render.json").write_text(json.dumps({"pagescan": scan_rec}), encoding="utf-8")
+        arts = R.current_artefacts(wk, "G3")
+        stems = sorted(Path(a["path"]).name.rsplit("-", 1)[0] for a in arts)
+        check("G3: the render's page scan is snapshotted with check.md and the sheet", "positive",
+              stems == ["check", "final.pagescan", "sheet_1fps"], str(stems))
+        note = R.pagescan_of(wk / "page")[1]
+        check("G3: the reading note counts the listed rows by kind", "positive",
+              "3 item(s)" in note and "QF-6 2" in note and "never a verdict" in note, note)
+        (wk / "page" / "render.json").write_text(json.dumps({"pagescan": {"status": "skipped", "why": "--no-pagescan"}}),
+                                                 encoding="utf-8")
+        arts = R.current_artefacts(wk, "G3")
+        check("G3: a skipped scan is not taken, even with a report file left beside it", "negative",
+              len(arts) == 2 and "skipped in this render (--no-pagescan)" in R.pagescan_of(wk / "page")[1],
+              f"{len(arts)} artefact(s); {R.pagescan_of(wk / 'page')[1]}")
+        (wk / "page" / "render.json").write_text(json.dumps({"pagescan": dict(scan_rec, md="gone.pagescan.md")}),
+                                                 encoding="utf-8")
+        check("G3: a report render.json names but that is missing is not taken and is said", "negative",
+              len(R.current_artefacts(wk, "G3")) == 2 and "not beside render.json" in R.pagescan_of(wk / "page")[1],
+              R.pagescan_of(wk / "page")[1])
+        # no shape of render.json may refuse or crash the round (review 2026-12-12: a list `listed` raised)
+        shapes = {"listed as a list": {"pagescan": dict(scan_rec, listed=[["QF-6", 2]], undetermined="QF-3")},
+                  "render.json a list": [], "render.json null": None,
+                  "md a path out of the folder": {"pagescan": dict(scan_rec, md="../final.pagescan.md")}}
+        got = {}
+        for label, body in shapes.items():
+            (wk / "page" / "render.json").write_text(json.dumps(body), encoding="utf-8")
+            try:
+                got[label] = (len(R.current_artefacts(wk, "G3")), R.pagescan_of(wk / "page")[1])
+            except Exception as e:      # the defect this guards: any escape here kills `new G3`
+                got[label] = ("raised", repr(e))
+        check("G3: malformed render.json shapes never raise; the older artefacts stay", "negative",
+              got["listed as a list"][0] == 3 and "0 item(s)" in got["listed as a list"][1]
+              and got["render.json a list"][0] == 2 and got["render.json null"][0] == 2
+              and got["md a path out of the folder"][0] == 2, str(got))
+        (wk / "page" / "render.json").write_text("{trunc", encoding="utf-8")
+        check("G3: an unreadable render.json is said as unreadable, not as an old render", "negative",
+              "not read (" in R.pagescan_of(wk / "page")[1] and "unreadable" in R.pagescan_of(wk / "page")[1],
+              R.pagescan_of(wk / "page")[1])
 
         # ---- rounds 2 and 3, then the cap (INV-R6, INV-R7)
         code, out = run("new", film, "G2")
@@ -289,8 +411,52 @@ def main() -> int:
         run("windows", film, "--only", "K-B", "--post-k", "1.4")
         code, out = run("new", film, "G2")
         check("a 4th round is refused (INV-R6)", "positive", code == 1 and "INV-R6" in out, out.strip()[:120])
+        own = {k: json.loads((film / "review" / f"G2-{k}.findings.json").read_text(encoding="utf-8")) for k in (1, 2, 3)}
+        for k, d in own.items():
+            put(film, f"G2-{k}.findings.json", dict(d, author="maker"))
+        out = gate_line(film, "G2")
+        check("three rounds by the maker alone never close the gate (build before: PASSED_WITH_OPEN)", "positive",
+              out.startswith("G2: SELF_REVIEWED"), out)
+        code, out = run("new", film, "G2")
+        g24 = film / "review" / "G2-4.findings.json"
+        check("after the maker's three rounds the director still opens a round (build before: refused)", "positive",
+              code == 0 and g24.is_file() and "INV-R6" not in run("check", film)[1], out[:160])
+        g24.unlink(missing_ok=True)
+        code, out = run("new", film, "G2", "--author", "maker")
+        check("a 4th round by the maker is refused (INV-R6)", "negative", code == 1 and "INV-R6" in out, out[:120])
+        for k, d in own.items():
+            put(film, f"G2-{k}.findings.json", d)
         code, out = run("status", film)
         check("round 3 with an open BLOCKER -> PASSED_WITH_OPEN (U-4)", "positive", "G2: PASSED_WITH_OPEN" in out, "")
+
+        # ---- pictures drawn before the page or the timeline changed
+        st = make_film(root / "stale_case")
+        run("stills", st)
+        arts = R.current_artefacts(st, "G1")
+        check("stills drawn from the page as it is now: nothing stale", "negative", R.stale_pictures(st, "G1", arts) == [],
+              str(R.stale_pictures(st, "G1", arts)))
+        idx = st / "review" / "stills" / "index.json"
+        keep_idx, page = idx.read_text(encoding="utf-8"), st / "build" / "index.html"
+        old = json.loads(keep_idx)
+        for v in old["stills"].values():
+            v.pop("page_state")
+        write = lambda d: idx.write_text(json.dumps(d), encoding="utf-8")  # noqa: E731
+        write(old)
+        check("a still with no recorded page reads `cannot tell`, never as current", "positive",
+              all("cannot tell" in x for x in R.stale_pictures(st, "G1", arts)) and len(arts) == 2, "")
+        moved = json.loads(keep_idx)
+        moved["stills"]["K-B"]["t"] = 4.0
+        write(moved)
+        got = R.stale_pictures(st, "G1", arts)
+        check("a key the timeline moved is stale, the other is not", "positive",
+              len(got) == 1 and got[0].startswith("K-B: stale"), str(got))
+        idx.write_text(keep_idx, encoding="utf-8")
+        page.write_text(PAGE.replace("#0000ff", "#00ff00"), encoding="utf-8")
+        code, out = run("new", st, "G1")
+        doc = json.loads((st / "review" / "G1-1.findings.json").read_text(encoding="utf-8"))
+        check("`new` on stills drawn before a page edit warns and writes it into the round (build before: silent)",
+              "positive", code == 0 and out.count("changed after it was drawn") == 2 and len(doc.get("stale", [])) == 2,
+              out[:200])
 
         # ---- verdict (INV-R8)
         note = root / "note.md"
@@ -300,12 +466,119 @@ def main() -> int:
         code, out = run("check", film)
         check("earlier rounds stay valid after re-renders (immutable strips)", "negative", code == 0,
               out.strip().splitlines()[0][:160])
+        r1 = json.loads((film / "review" / "G2-1.findings.json").read_text(encoding="utf-8"))
+        put(film, "G2-1.findings.json", dict(r1, none=[]))
+        out = gate_line(film, "G2")
+        check("round 1 unfilled under two answered rounds: the gate is UNFILLED and the file to fill is named "
+              "(build before: PASSED_WITH_OPEN)", "positive",
+              out.startswith("G2: UNFILLED") and "review/G2-1.findings.json" in out and "G2-3" not in out, out)
+        # filling that round late may bring a BLOCKER no response has seen: it is open, whatever the last round says
+        put(film, "G2-1.findings.json", dict(r1, findings=r1["findings"] + [
+            finding("G2-1-09", "T-A-B", "BLOCKER", "seen_once", "white flash")]))
+        out = gate_line(film, "G2")
+        check("a BLOCKER written late into round 1 with no response keeps the gate OPEN (build before: PASSED_WITH_OPEN)",
+              "positive", out.startswith("G2: OPEN"), out)
+        put(film, "G2-1.findings.json", r1)
+        out = gate_line(film, "G2")
+        check("round 1's own BLOCKER, answered in its response, does not reopen the gate", "negative",
+              any(f["severity"] == "BLOCKER" for f in r1["findings"]) and out.startswith("G2: PASSED_WITH_OPEN"), out)
+        # hand-written shapes answer nothing and never crash `status` (deliver reads the same function)
+        got = {}
+        for label, mut in {"none a string": {"none": "all fine"}, "none a list of strings": {"none": ["all fine"]},
+                           "a finding on two windows": {"none": [], "findings": [finding("G2-1-01", ["K-A", "K-B"])]},
+                           "findings null": {"findings": None, "none": None}}.items():
+            put(film, "G2-1.findings.json", dict(r1, **mut))
+            got[label] = gate_line(film, "G2").split(" (")[0]
+        put(film, "G2-1.findings.json", r1)
+        check("malformed lines in a findings file read as UNFILLED, no crash", "positive",
+              set(got.values()) == {"G2: UNFILLED"}, str(got))
+        # an answer is `fixed`, or `rebutted` with a reason: a response file that only exists answers nothing
+        resp = {n: json.loads((film / "review" / f"G2-{n}.response.json").read_text(encoding="utf-8")) for n in (1, 3)}
+        got = {}
+        for label, n, doc in (("round 1 id only", 1, {"responses": [{"id": f["id"]} for f in r1["findings"]]}),
+                              ("round 3 skipped", 3, {"responses": []}),
+                              ("round 3 rebutted, no reason", 3, {"responses": [{"id": "G2-3-01", "status": "rebutted"}]}),
+                              ("round 3 a map", 3, {"responses": {"G2-3-01": {"status": "fixed"}}})):
+            put(film, f"G2-{n}.response.json", doc)
+            out = gate_line(film, "G2")
+            got[label] = out.split(" (")[0] + (" names the file" if f"review/G2-{n}.response.json" in out else "")
+            put(film, f"G2-{n}.response.json", resp[n])
+        check("a response that answers no BLOCKER keeps the gate OPEN and is named (build before: PASSED_WITH_OPEN, or a "
+              "traceback)", "positive", set(got.values()) == {"G2: OPEN names the file"}, str(got))
+        got = []
+        for doc, why in (([], "not a JSON object"), ({"responses": resp[3]["responses"] + [{"id": ["a", "b"], "status": "fixed"}]},
+                                                     "must be one string")):
+            put(film, "G2-3.response.json", doc)
+            code, out = run("status", film)
+            got.append(code == 1 and "G2-3.response.json: " in out and why in out and "Traceback" not in out)
+        check("a response file that is no JSON object, or gives one entry two ids, is refused by name (build before: a "
+              "traceback)", "positive", got == [True, True], out.strip()[-160:])
+        put(film, "G2-3.response.json", resp[3])
+        (film / "review" / "G2-1.response.json").unlink()
+        code, out = run("verdict", film, "--note", note)
+        check("verdict over an unanswered BLOCKER of round 1 names the file to write (build before: written, not listed)",
+              "positive", code == 1 and "review/G2-1.response.json" in out, out.strip()[:200])
+        put(film, "G2-1.response.json", resp[1])
+        put(film, "G2-1.findings.json", dict(r1, none=["all fine"]))
+        code, out = run("check", film)
+        check("check names a line of another shape (build before: a traceback)", "positive",
+              code == 1 and "G2-1.findings.json: none must be a list of objects" in out, out.strip()[:200])
+        put(film, "G2-1.findings.json", r1)
         code, out = run("verdict", film, "--note", note)
         v = (film / "deliver" / "_review" / "verdict.md").read_text(encoding="utf-8") if code == 0 else ""
         lines = v.splitlines()
         check("verdict: reviewer, user_watched, the open BLOCKER listed", "positive",
               code == 0 and lines[:2] == ["reviewer: dispatcher-main-loop", "user_watched: no"] and "G2-3-01" in v,
               " | ".join(lines[:4]))
+
+        # ---- two reviewers, two files (proposal 2026-12-01: `verdict` overwrote the clean reviewer's report)
+        main_v, own_v = (film / "deliver" / "_review" / n for n in ("verdict.md", "verdict-dispatcher.md"))
+        held = lambda p: p.read_bytes() if p.is_file() else None
+
+        def verdict_again(before_main, before_own, word):
+            """Set both files (None = absent), run `verdict` with a note holding `word`."""
+            for p, data in ((main_v, before_main), (own_v, before_own)):
+                p.unlink(missing_ok=True)
+                if data is not None:
+                    p.write_bytes(data)
+            note2 = root / "note2.md"
+            note2.write_text(word, encoding="utf-8")
+            code, out = run("verdict", film, "--note", note2)
+            return code, out
+
+        def ours(p, word):
+            t = (held(p) or b"").decode("utf-8", errors="replace")
+            return t.startswith("reviewer: dispatcher-main-loop\nuser_watched: no\n") and word in t
+
+        clean = "\ufeffreviewer: subagent-clean-context\r\nuser_watched: no\r\n\r\n看了並排圖：ship-with-notes。\r\n".encode("utf-8")
+        code, out = verdict_again(clean, None, "第一版")
+        check("another reviewer's verdict.md is kept byte for byte and ours gets its own file (build before: overwritten)",
+              "positive", code == 0 and held(main_v) == clean and ours(own_v, "第一版") and "verdict-dispatcher.md" in out,
+              out.strip()[:200])
+        code, out = verdict_again(clean, held(own_v), "第二版")
+        check("a re-run updates our own file and leaves the other reviewer's alone", "positive",
+              code == 0 and held(main_v) == clean and ours(own_v, "第二版") and not ours(own_v, "第一版"), out.strip()[:200])
+        for label, data in (("with no reviewer: line", b"# notes by hand\nhold the last frame\n"),
+                            ("in UTF-16 (PowerShell 5.1 `>`)", "reviewer: author\r\nok\r\n".encode("utf-16"))):
+            code, out = verdict_again(data, None, "甲")
+            check(f"a verdict.md {label} is not ours: kept", "positive",
+                  code == 0 and held(main_v) == data and ours(own_v, "甲"), out.strip()[:160])
+        for label, data in (("missing", None), ("empty", b"")):
+            code, out = verdict_again(data, b"reviewer: dispatcher-main-loop\nuser_watched: no\n\nold\n", "乙")
+            check(f"verdict.md {label}, our own file already there: that one is updated, never a second copy", "positive",
+                  code == 0 and held(main_v) == data and ours(own_v, "乙"), out.strip()[:160])
+        third = b"reviewer: someone-else\nkeep me\n"
+        code, out = verdict_again(clean, third, "丙")
+        check("both files held by other reviewers: refused by name, neither touched", "positive",
+              code == 1 and "verdict-dispatcher.md" in out and held(main_v) == clean and held(own_v) == third,
+              out.strip()[:200])
+        for label, data in (("missing", None), ("empty", b""), ("blank", b"\xef\xbb\xbf \r\n\n")):
+            code, out = verdict_again(data, None, "丁")
+            check(f"verdict.md {label}: written there, no second file", "negative",
+                  code == 0 and ours(main_v, "丁") and held(own_v) is None, out.strip()[:160])
+        code, out = verdict_again(held(main_v), None, "戊")
+        check("our own verdict.md is updated in place, no second file", "negative",
+              code == 0 and ours(main_v, "戊") and held(own_v) is None, out.strip()[:160])
         code, out = run("log", film)
         log = (film / "review" / "LOG.md").read_text(encoding="utf-8") if code == 0 else ""
         check("log generated with every round", "positive", code == 0 and log.count("- 第 ") == 5, "")   # G0-1 + G2-1..3 + G3-1
@@ -436,6 +709,8 @@ def main() -> int:
         code, out = run("check", f1)
         check("G0 on markdown without G0-concept.md: check errors", "positive", code == 1 and "G0-concept.md" in out, "")
         (f1 / "review" / "G0-concept.md").write_text(CONCEPT_OK, encoding="utf-8")
+        f1g0 = json.loads((f1 / "review" / "G0-1.findings.json").read_text(encoding="utf-8"))
+        put(f1, "G0-1.findings.json", dict(f1g0, none=[{"window": None, "looked_at": "both shots"}]))     # its checklists stay unanswered
         (f1 / "分鏡.md").write_text(MD_DIRECTIVE, encoding="utf-8")        # the live storyboard changes; the snapshot judged stays
         code, out = run("check", f1)
         check("G0 on markdown with the concept, live storyboard edited since: check clean", "negative", code == 0, out.strip().splitlines()[-1])
@@ -444,7 +719,9 @@ def main() -> int:
         g0md = json.loads((f1 / "review" / "G0-1.findings.json").read_text(encoding="utf-8"))
         ids = {c["id"]: c["applies"] for c in g0md.get("checklists") or []}
         check("G0 on a markdown storyboard (no film_type): story lists copied as unknown-film-type", "positive",
-              ids == {"G0-EMO": "unknown-film-type", "G0-CONT": "unknown-film-type"}, str(ids))
+              {k: ids.get(k) for k in ("G0-EMO", "G0-CONT")} == {"G0-EMO": "unknown-film-type", "G0-CONT": "unknown-film-type"}, str(ids))
+        check("G0 on a markdown storyboard: the recurring-object question applies whatever the film type", "positive",
+              set(ids) == {"G0-EMO", "G0-CONT", "G0-OBJ"} and ids["G0-OBJ"] != "unknown-film-type", str(ids))
         check("a skeleton carrying checklists still checks clean (see the check above)", "negative",
               code == 0 and bool(ids), "")
         ftf = root / "ft"
@@ -452,17 +729,49 @@ def main() -> int:
         (ftf / "film.timeline.json").write_text(json.dumps({"decisions": {"film_type": {"value": "music-video"}}}),
                                                 encoding="utf-8")
         got = [c["id"] for c in R.checklists_for("G0", R.film_type_of(ftf))]
-        check("music-video at G0: emotion gap and continuity lists apply", "positive",
-              got == ["G0-EMO", "G0-CONT"] and all(c["items"] for c in R.checklists_for("G0", "music-video")), str(got))
+        check("music-video at G0: emotion gap, continuity and recurring-object lists apply", "positive",
+              got == ["G0-EMO", "G0-CONT", "G0-OBJ"] and all(c["items"] for c in R.checklists_for("G0", "music-video")), str(got))
         (ftf / "film.timeline.json").write_text(json.dumps({"decisions": {"film_type": {"value": "product-tour"}}}),
                                                 encoding="utf-8")
         got = [c["id"] for c in R.checklists_for("G0", R.film_type_of(ftf))]
-        check("product-tour at G0: no story list", "negative", got == [], str(got))
+        check("product-tour at G0: no story list, only the recurring-object question", "negative", got == ["G0-OBJ"], str(got))
         got = [c["id"] for c in R.checklists_for("G2", "product-tour")]
         check("any film at G2: the feedback-layer list applies", "positive", got == ["FX-LAYERS"], str(got))
         check("G1 carries no list (stills: no motion to judge)", "negative", R.checklists_for("G1", "music-video") == [], "")
         check("a missing checklists file gives no lists, no crash", "negative",
               R.checklists_for("G0", "music-video", root / "absent.json") == [], "")
+
+        # ---- revise: only the seconds the last --revise render changed
+        fr = make_film(root / "rev")
+        pg = fr / "build" / "index.html"
+        src = pg.read_text(encoding="utf-8")
+        end = json.loads((fr / "build" / "timeline.resolved.json").read_text(encoding="utf-8"))
+        render_cmd = [sys.executable, "-X", "utf8", str(HERE.parent / "filmkit" / "render.py"), str(pg), "-o", str(fr / "build" / "final.mp4"),
+                      "--duration", repr(float(end["film_end_s"])), "--size", end["format"]["size"], "--fps", str(end["format"]["fps"]),
+                      "--no-pagescan", "--jobs", "2", "--revise"]
+        subprocess.run(render_cmd, capture_output=True)
+        code, out = run("revise", fr)
+        check("revise after a first render refuses: nothing to compare with", "positive", code == 1 and "nothing to compare" in out, out.strip()[:200])
+        subprocess.run(render_cmd, capture_output=True)
+        code, out = run("revise", fr)
+        check("revise with no edit says no picture changed and writes nothing", "negative", code == 0 and "no picture changed" in out
+              and not list((fr / "review").glob("revise-*")), out.strip()[:200])
+        pg.write_text(src.replace("window.__setTime", "var mk=document.createElement('i');mk.style.cssText="
+                      "'position:absolute;left:0;top:0;width:30px;height:30px;background:#0f0';document.body.appendChild(mk);"
+                      "window.__mk=t=>{mk.style.display=(t>=0.5&&t<1)?'block':'none'};window.__setTime", 1)
+                      .replace("</body>", "<script>const was=window.__setTime;window.__setTime=t=>{window.__mk(t);return was(t)};</script></body>"), encoding="utf-8")
+        subprocess.run(render_cmd, capture_output=True)
+        code, out = run("revise", fr)
+        idx = fr / "review" / "revise-1" / "index.json"
+        doc = json.loads(idx.read_text(encoding="utf-8")) if idx.is_file() else {}
+        rj = fr / "build" / "render.json"
+        good = rj.read_text(encoding="utf-8")
+        rj.write_text(json.dumps({**json.loads(good), "status": "failed", "run_id": "later"}), encoding="utf-8")
+        c2, o2 = run("revise", fr)
+        check("revise after a render that failed refuses", "positive", c2 == 1 and "did not publish" in o2, o2.strip()[:200])
+        rj.write_text(good, encoding="utf-8")
+        check("revise after an edit at 0.5-1 s writes one before/after sheet of those seconds", "positive",
+              code == 0 and doc.get("new") == [[0.5, 1.0]] and len(doc["sheets"]) == 1 and (fr / doc["sheets"][0]["png"]).is_file(), out.strip()[:300])
 
         # ---- library missing: a notice, not a crash
         home = root / "no-home"

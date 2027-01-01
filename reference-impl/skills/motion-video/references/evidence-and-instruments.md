@@ -14,7 +14,7 @@ Every instrument has `--selftest`; run it before trusting a number after any edi
 | measured | a calibrated instrument read it on source films | card "量到的數字" sections, `measurements/<case>/` |
 | verified | a blinded A/B round moved it, ranges disjoint (usually n=3 per arm) | `experiments/<round>/REPORT.md` |
 | unvalidated | measured on sources, never tested by imitation | cards T08, T09, T10 (2026-09-30), T11 (r18 n=1); r27 (2026-10-12, bundled cards, n=3 per arm) imitated T08-T10, T13-T16, T18 once: instrument / model-reader separation only for T13 (light or window changes A 0/0/0, B 2/6/5) and T18 (problem staged before the product, model read A 0/3, B 3/3); the rest overlapped. No tier moves until the user's blind viewing (lab `experiments/r27-untested-cards/REPORT.md`) |
-| observed | a model read frame sheets of source films; no calibrated instrument, no imitation (lab tag 〔候選卡〕/〔人讀〕) | cards T14-T16 (2026-10-04, still-image MADs C32-C34); T17 citation card (2026-10-11, C38); T20 argument props carried across chapters (2026-10-24, C50; carry read by eye, density/segments/blurdip measured; r37 imitation 3 v 3 disjoint on a model blind read, and the user's unblinded viewing preferred the carried version); T12 and T13 rose to measured the same day (blurdip / flashwash / framebox); T21 supplied pose stills as cutout puppets (2026-11-29, C65; 10 fps sheet reads, the film's cuts measured) |
+| observed | a model read frame sheets of source films; no calibrated instrument, no imitation (lab tag 〔候選卡〕/〔人讀〕) | cards T14-T16 (2026-10-04, still-image MADs C32-C34); T17 citation card (2026-10-11, C38); T20 argument props carried across chapters (2026-10-24, C50; carry read by eye, density/segments/blurdip measured; r37 imitation 3 v 3 disjoint on a model blind read, and the user's unblinded viewing preferred the carried version); T12 and T13 rose to measured the same day (blurdip / flashwash / framebox); T21 supplied pose stills as cutout puppets (2026-11-29, C65; 10 fps sheet reads, the film's cuts measured); T22 playback-rate / time-span HUD (2026-12-16, C82/C83; C82 HUD-after-chapter lock measured by `segments.py --crop`, 7/10, shift control p<0.0002; r40 imitation 3 v 3: whole-frame boundaries overlapped, headline-band boundaries chosen after that read A 0.00-0.40 vs B 1.00 x3 on a model blind read, and the user preferred the B films; no tier move until a round fixes that measure in advance) |
 | claim | a source author's or practitioner's statement, not measured here (lab tag 〔說法〕) | `whole-film-rules.md` §2a (2026-10-01) |
 
 A rule rises a tier only through the next row's evidence. "Looks good" is never a tier:
@@ -56,7 +56,7 @@ booms and impacts, never tried on recorded sfx; cite with those limits, never as
 
 ## Sync with the lab
 
-The lab leads; this skill follows. lab-sync: `95612fd` (2026-10-10: D18 thresholds and end hold 1.5-2.5 s; r22 blind ratings, evidence on the viewer-info rule; 2026-10-09: filmkit M2-M3, licensed fonts; 2026-10-01: r18 rulings, T11,
+The lab leads; this skill follows. lab-sync: `c082664` (2026-10-10: D18 thresholds and end hold 1.5-2.5 s; r22 blind ratings, evidence on the viewer-info rule; 2026-10-09: filmkit M2-M3, licensed fonts; 2026-10-01: r18 rulings, T11,
 §2a motion intent, presentation renamed paged / continuous-stage; the lab's
 `material_source` axis is case labelling only, not taken into the skill). Watched by `~/.claude/tools/lab-skill-sync` (pair `motion-video`,
 system-hmi point `lab-skill-sync.motion-video`): a lab commit after that sha touching

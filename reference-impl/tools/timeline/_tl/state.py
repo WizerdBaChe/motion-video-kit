@@ -5,7 +5,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from .common import (FingerprintMismatch, IllegalTransition, NotCurrent, dumps, film_write, posix, read_json,
+from .common import (FingerprintMismatch, IllegalTransition, NotCurrent, TlError, dumps, film_write, posix, read_json,
                      rmtree_force)
 from .nhash import file_nsha, folder_nsha
 
@@ -164,8 +164,12 @@ def transition(state: dict, event: str, **info) -> dict:
 
 
 # ---------------------------------------------------------------- version integrity (TL-INV-6)
-def approval_mismatch(folder: Path, approval: dict) -> str | None:
-    """First fingerprinted file of versions/<n>/ that no longer matches approval.json, or None."""
+def approval_mismatch(folder: Path, approval: dict) -> tuple[str | None, list[str]]:
+    """(first fingerprinted file of versions/<n>/ that differs or is missing, or None; recordings that are absent).
+
+    The recordings are not in git (works ignores *.wav for size), so an absent one is not tampering: it is not
+    compared, and the caller says the version is not fully verified. A recording that is present and differs is a
+    mismatch like any other file."""
     fp = approval.get("fingerprint") or {}
     items = []
     for key in ("timeline", "resolved"):
@@ -175,8 +179,12 @@ def approval_mismatch(folder: Path, approval: dict) -> str | None:
         items.append((c["path"], c["nsha"], False))
     for c in fp.get("components") or []:
         items.append((c["path"], c["dir_nsha"], True))
+    absent = []
     for c in fp.get("voice") or []:
-        items.append((c["path"], c["nsha"], False))
+        if (Path(folder) / c["path"]).exists():
+            items.append((c["path"], c["nsha"], False))
+        else:
+            absent.append(c["path"])
     for rel, h, is_dir in items:
         p = Path(folder) / rel
         try:
@@ -184,24 +192,72 @@ def approval_mismatch(folder: Path, approval: dict) -> str | None:
         except Exception:
             got = None
         if got != h:
-            return rel
-    return None
+            return rel, absent
+    return None, absent
 
 
-def verify_versions(film: Path, state: dict) -> None:
+def not_verified_note(n: int, absent: list[str]) -> str:
+    names = ", ".join(Path(a).name for a in absent[:3]) + (f" and {len(absent) - 3} more" if len(absent) > 3 else "")
+    return (f"version {n} NOT fully verified: {len(absent)} recording(s) absent from versions/{n}/voice/ ({names}); "
+            f"restore them by copying the recordings back into versions/{n}/voice/ under these names "
+            f"(the 8 hex digits in a name are the start of its sha256)")
+
+
+def _verify_one(film: Path, v: dict) -> list[str]:
+    """Raise when versions/<n>/ does not match its record; return the absent recordings otherwise."""
+    n = v["n"]
+    folder = Path(film) / "versions" / str(n)
+    ap = folder / "approval.json"
+    abandon = f"tl.py mark {posix(film)} --abandoned --version {n} --note \"<why>\""
+    hint = f"restore versions/{n}/ from git, or run {abandon}"
+    if not ap.is_file():
+        raise FingerprintMismatch(f"versions/{n}/approval.json is missing", hint=hint)
+    if file_nsha(ap) != v["approval_nsha"]:
+        raise FingerprintMismatch(f"versions/{n}/approval.json differs from state.json", hint=hint)
+    bad, absent = approval_mismatch(folder, read_json(ap))
+    if bad:
+        if bad.startswith("voice/"):  # not in git, so git cannot restore it
+            hint = f"copy the recording back to versions/{n}/{bad}, or run {abandon}"
+        raise FingerprintMismatch(f"versions/{n}/{bad} differs from its approval fingerprint", hint=hint)
+    return absent
+
+
+def verify_versions(film: Path, state: dict, *, refuse: bool = True) -> list[str]:
+    """Notes naming the versions not fully verified. A mismatch raises; with refuse=False (mark --abandoned, the
+    way out of a failing version) it is a note too."""
+    notes = []
     for v in state["versions"]:
         if v["state"] == "ABANDONED":
             continue
-        folder = Path(film) / "versions" / str(v["n"])
-        ap = folder / "approval.json"
-        hint = f"restore versions/{v['n']}/ from git, or mark the version abandoned"
-        if not ap.is_file():
-            raise FingerprintMismatch(f"versions/{v['n']}/approval.json is missing", hint=hint)
-        if file_nsha(ap) != v["approval_nsha"]:
-            raise FingerprintMismatch(f"versions/{v['n']}/approval.json differs from state.json", hint=hint)
-        bad = approval_mismatch(folder, read_json(ap))
-        if bad:
-            raise FingerprintMismatch(f"versions/{v['n']}/{bad} differs from its approval fingerprint", hint=hint)
+        try:
+            absent = _verify_one(film, v)
+        except TlError as e:
+            if refuse:
+                raise
+            notes.append(f"version {v['n']} fails verification: {e.message}")
+            continue
+        if absent:
+            notes.append(not_verified_note(v["n"], absent))
+    return notes
+
+
+def absent_recording_notes(film: Path) -> list[str]:
+    """For the read-only commands (at, readback), which verify and refuse nothing: name the versions whose
+    recordings are absent."""
+    notes = []
+    for v in load_state(film)["versions"]:
+        ap = Path(film) / "versions" / str(v["n"]) / "approval.json"
+        if v["state"] == "ABANDONED" or not ap.is_file():
+            continue
+        try:
+            voice = (read_json(ap).get("fingerprint") or {}).get("voice") or []
+        except TlError as e:
+            notes.append(f"version {v['n']}: {e.message}")
+            continue
+        absent = [c["path"] for c in voice if not (ap.parent / c["path"]).exists()]
+        if absent:
+            notes.append(not_verified_note(v["n"], absent))
+    return notes
 
 
 def recover(film: Path, state: dict) -> list[str]:
@@ -221,7 +277,7 @@ def recover(film: Path, state: dict) -> list[str]:
         n = int(p.name)
         ap = p / "approval.json"
         appr = read_json(ap) if ap.is_file() else None
-        if not appr or approval_mismatch(p, appr):
+        if not appr or approval_mismatch(p, appr)[0]:
             raise FingerprintMismatch(f"versions/{n}/ is not in state.json and does not verify",
                                       hint=f"restore versions/{n}/ from git, or remove it")
         v = {"n": n, "parent": appr.get("parent"), "state": "APPROVED", "approved_by": appr.get("approved_by"),

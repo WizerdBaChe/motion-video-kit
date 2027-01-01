@@ -41,6 +41,10 @@
 4. 技法卡要不要加一個機器可讀欄位 `role: K|B|T`（timeline `Component.family` 詞彙表 §7.4 是否已足夠）。
 5. 案例分析回頭補：原片鏡頭表（shot-record）是否也標 K／B／T，讓「參考片的 K 間距」變成可量的節奏指標。
 
+## 參考
+
+- 實測一例（n=1，只能當描述）：程式補格照時序表走；生成式補格只吃得到「秒數」，吃不到 breakdown 圖，因為 Flow 的首尾幀只收兩張。見 [E18 報告](<image-model-lab>/experiments/E18-keyframe-inbetween/REPORT.md)（使用者 2026-12-30 同意加這條連結）。
+
 ## 來源
 
 - Williams, *The Animator's Survival Kit*（章節目錄：Keys、Extremes and Breakdowns、Timing and Spacing）— https://dn721807.ca.archive.org/0/items/taskav-01/The__Animator%27s_Survival_Kit%5B1%5D_text.pdf

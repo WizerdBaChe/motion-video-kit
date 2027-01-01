@@ -30,12 +30,13 @@ def verify_partial(partial: Path, expected: ExpectedSpec, profile: dict) -> Prob
     if not facts.readable:
         raise VerifyError(f"encoded file is not readable: {facts.error}")
     want_codec = probe_codec_name(profile["video"]["codec"])
-    got = f"{facts.n_frames} frames {facts.width}x{facts.height} {facts.video_codec}/{facts.pix_fmt} faststart={facts.faststart}"
+    got = f"{facts.n_frames} frames {facts.width}x{facts.height} {facts.video_codec}/{facts.pix_fmt} faststart={facts.faststart} color={facts.color}"
     want = (f"{expected.n_frames} frames {expected.width}x{expected.height} {want_codec}/{profile['video']['pix_fmt']} "
-            f"faststart={bool(profile['video'].get('faststart'))}")
+            f"faststart={bool(profile['video'].get('faststart'))} color={profile['video'].get('color')}")
     if (facts.n_frames != expected.n_frames or facts.width != expected.width or facts.height != expected.height
             or facts.video_codec != want_codec or facts.pix_fmt != profile["video"]["pix_fmt"]
-            or facts.faststart != bool(profile["video"].get("faststart"))):
+            or facts.faststart != bool(profile["video"].get("faststart"))
+            or facts.color != profile["video"].get("color")):
         raise VerifyError(f"encoded file does not match: expected {want}, got {got}")
     return facts
 

@@ -84,6 +84,13 @@ def main(argv=None) -> int:
     ap.add_argument("--font-stride", type=int, default=15)
     ap.add_argument("--out-prefix")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--jobs", type=int, default=1, help="read the page with N processes (render.py --revise sets it)")
+    ap.add_argument("--run-id", help="the render this read belongs to; kept in the raw file")
+    ap.add_argument("--keep-run", help="with --changed: the render the kept raw read must belong to, else every frame is read")
+    ap.add_argument("--changed", metavar="A-B,..", help="with --jobs: read only these frame numbers again and keep the rest "
+                                                       "of <prefix>.pagescan.raw.json (render.py --revise passes what it redrew)")
+    ap.add_argument("--gpu", action="store_true",
+                    help="read on the hardware GPU, as render.py --gpu does; render.py forwards its own choice")
     ap.add_argument("--from-raw", help="re-analyse a <prefix>.pagescan.raw.json instead of reading the page")
     ap.add_argument("--timeline", help="film folder: film.timeline.json (+ build/timeline.resolved.json) for QF-7/QF-8")
     ap.add_argument("--rules", help="rules file whose params.pagescan sets QF-9/QF-10 thresholds "
@@ -116,22 +123,31 @@ def main(argv=None) -> int:
             print(f"pagescan: plan refused: {err}", file=sys.stderr)
             return 1
     prefix = Path(a.out_prefix) if a.out_prefix else page.with_name(page.stem)
+    env: dict = {"gpu_requested": a.gpu, "webgl_renderer": None}
     if a.from_raw:
         raw = json.loads(Path(a.from_raw).read_text(encoding="utf-8"))
         frames, fonts = raw["frames"], raw["fonts"]
     else:
+        keep, changed = None, None
+        if a.changed is not None and Path(f"{prefix}.pagescan.raw.json").is_file():
+            keep = json.loads(Path(f"{prefix}.pagescan.raw.json").read_text(encoding="utf-8"))
+            if keep.get("run_id") != a.keep_run or a.keep_run is None:
+                keep = None
+            changed = [k for r in a.changed.split(",") if r for k in range(int(r.split("-")[0]), int(r.split("-")[1]) + 1)]
         try:
-            frames, fonts = ps.read_page(page, a.duration, (w, h), a.fps, a.stride, a.font_stride, a.t0, a.t1)
+            frames, fonts = ps.read_page(page, a.duration, (w, h), a.fps, a.stride, a.font_stride, a.t0, a.t1,
+                                         gpu=a.gpu, info=env, jobs=a.jobs, keep=keep, changed=changed)
         except Exception as e:  # the kit's typed errors carry a readable message
             print(f"pagescan: page not read: {type(e).__name__}: {e}", file=sys.stderr)
             return 1
-        Path(f"{prefix}.pagescan.raw.json").write_text(json.dumps({"frames": frames, "fonts": fonts}), encoding="utf-8")
+        Path(f"{prefix}.pagescan.raw.json").write_text(json.dumps({"frames": frames, "fonts": fonts,
+                                                                       "stamped_dom": env.pop("stamped_dom", None), "run_id": a.run_id}), encoding="utf-8")
     try:
         res = ps.analyse(frames, fonts, a.fps, plan, tl, params)
     except ValueError as e:
         print(f"pagescan: params refused: {e}", file=sys.stderr)
         return 1
-    res.update({"qf_params_source": params_source,"page": page.as_posix(), "size": f"{w}x{h}", "fps": a.fps, "stride": a.stride,
+    res.update({"env": env, "qf_params_source": params_source,"page": page.as_posix(), "size": f"{w}x{h}", "fps": a.fps, "stride": a.stride,
                 "window": [a.t0, a.t1 if a.t1 is not None else a.duration],
                 "plan": None if not a.plan else Path(a.plan).resolve().as_posix(),
                 "timeline": None if not a.timeline else Path(a.timeline).resolve().as_posix(), "limits": LIMITS})
@@ -141,7 +157,7 @@ def main(argv=None) -> int:
     if a.json:
         print(json.dumps(res, ensure_ascii=False))
     else:
-        counts = {k: (len(r["listed"]) if "listed" in r else "undetermined") for k, r in res["rows"].items()}
+        counts = {k: ("undetermined" if "undetermined" in r else len(r["listed"])) for k, r in res["rows"].items()}
         print(f"pagescan {page.name}: frames={res['frames_read']} " + " ".join(f"{k}={v}" for k, v in counts.items()))
         print(f"written: {prefix}.pagescan.json, {prefix}.pagescan.md")
     return 3 if undetermined else 0

@@ -41,7 +41,62 @@ function demoTime(tf) {                  // film seconds since the demo started 
   Capture the demo densely in real time (about 10 fps of screenshots with their
   timestamps, or a screen recording), then pick the frame nearest `demoTime(t)`; a few
   stills played faster jump (r14 S used a handful of stills at 1.6x). Mark "加速" on
-  screen only where the speed would mislead (a download rate, a remaining time).
+  screen only where the speed would mislead (a download rate, a remaining time). In a
+  silent explainer whose speed IS the content, the mark becomes a resident playback-rate
+  HUD (T22, effects registry `cand_playback_rate_hud`, `film-types.md` §3).
+- Pixel-art look computed by code (r40 2026-12-16, user viewing: only the B arms read as
+  pixel art, B1 best): draw every frame into a small canvas (B1: 216x270 for a 1080x1350
+  film, 5x; 360-wide arms at 3x read smooth), `imageSmoothingEnabled = false`, scale up
+  with CSS `image-rendering: pixelated`; text in a hand-drawn bitmap font (B1: 5x7) on the
+  same grid, never a smooth web font over pixels; texture by 1-px stipple or ordered dither
+  (`(x+y)%3`, offset rows), never gradients. No outside image needed. Evidence n=1 per
+  look, lab `experiments/r40-t22-hud/B1/index.html`; whether the look needs the T22 card
+  to appear is open (lab waiting pool W62).
+- Black-and-white dot picture for abstract or metaphorical passages (user 2026-12-30:
+  「我只是需要證明這條路可行」「已確認效果不錯」): two tones only, on a 480x270 grid with a
+  screen-fixed ordered dither, enlarged 4x; no generative model. Recipe, prompt wording,
+  cost and limits: lab card `techniques/T23-one-bit-dots.md`; picture spec to paste:
+  `rounds/r44_pixel_block.md`; registry `cand_one_bit_dots`. Evidence: two films, one run
+  each, no control.
+
+## §1b Shot brief: one shot handed to a maker subagent [ruled 2026-12-16]
+
+When a shot (or one section) is built by a subagent, the dispatch carries CB-9's packet plus
+one brief with exactly these six fields; the return is checked against field 4, not against
+the maker's "done".
+
+1. Goal: one sentence, what this shot must make the viewer get.
+2. Shot: id, start and length in seconds, fps.
+3. Reference: a file or a time code the maker may look at, with the facet to take (CB-1).
+4. Done when: what must be visible in the RENDER (a frame, a second, an on-screen fact),
+   never "looks good".
+5. Off-limits: files, tokens, other shots' code the maker must not change.
+6. Return: files changed, render path, open questions.
+
+Content and order only, per CB-2/CB-7: no positions, px or slot numbers; picture fields stay
+the maker's. Source: lab proposal `docs/提案單_外部製片提示詞的流程骨架_20261216.md` P1
+(borrowed shape from an external motion-studio prompt; untested here until its first team round).
+
+## §1c Compose and edit: two layers for material the film did not draw itself [user 2026-11-26]
+
+- **Compose** (before the render): the asset plays inside the time-driven page, which draws the
+  rest from the same `t`. **Edit** (after the render): finished clips are joined by an EDL
+  (`tools/edit`, which draws no text yet); the 3D route (§2) lays its text over the joined result
+  with its own `compose.py`, which is this layer despite its name. Compose when the page must
+  draw together with the asset (judgement).
+- Provenance is meant to be one register for both (`tools/edit`). Today it takes single media
+  files only (a PNG sequence waits for the lab's `docs/asset-production-psm.md`, approved, not
+  built), and nothing checks a page that loads its own image: there the maker records where it
+  came from in the film's `assets/`.
+- Titles, captions, explanations and lyrics are drawn by the layer that puts the film together
+  (the page, or the overlay after an EDL render), never baked into a produced asset [user
+  2026-10-22, lab `docs/asset-production-design.md` INV-A9]. Signs on objects in a scene are
+  exempt; a real screenshot's own words are its content (this clause: judgement).
+- Crop boxes, label anchors and event times on an asset are read from its producer's data (manim
+  `cues.json`, Blender `sidecar.json`) or from a scan of its pixels; where neither can tell, read
+  them off a frame and check a rendered still. [judgement, from one film: two Q012 crop boxes
+  cut through a glyph, G1 BLOCKERs G1-1-01 and G1-1-02; moved into measured gaps, they read
+  clean in the edge scan `excerpt_edges.py`, works `a5b2786`]
 
 ## §2 Export [lab]
 
@@ -54,7 +109,8 @@ function demoTime(tf) {                  // film seconds since the demo started 
   `sheet_1fps.png` are written beside it. A heavy WebGL page (PBR, SSAO, bloom, many draw
   calls) adds `--gpu`: capture runs on the hardware adapter instead of the software renderer,
   and `render.json` `env.webgl_renderer` names the adapter actually used [lab, af2b127, controls:
-  SwiftShader without the flag, RTX 5070 with it]. The output must sit in the page's own folder; a
+  SwiftShader without the flag, RTX 5070 with it]; the default page scan follows the same adapter
+  (`<out>.pagescan.json` `env`) [lab, 0b1afc4: r41 B1 60 frames 95 s software vs 14 s GPU, same rows]. The output must sit in the page's own folder; a
   draft or a second version is rendered from a copy of the page. Lab round frames use
   1280x720 (1080x1350 for vertical) at 30 fps and write the exact duration into
   `build/plan.md` (`rounds/frame_*.md`).
@@ -71,6 +127,14 @@ function demoTime(tf) {                  // film seconds since the demo started 
   `experiments/probe-blender-sign-2026-10-24/`]. Blender runs as headless `bpy` when no human works
   in its GUI; its MCP is for interactive sessions only [user ruling 2026-10-24: route proven, no
   further probes until a film needs it].
+- Route for a realistic 3D environment shot: an ordinary fixed-move film uses plain three.js
+  (addons Sky / Water / post) and fixes its look layer by layer (`vfx` spray, `post` sky); the
+  hybrid (identity objects as meshes in an exportable `objects` group + own pure-time GLSL for
+  sky, sea, beam, fog) is kept for an enterable scene or a shot whose environment realism is the
+  point; one fragment shader `f(x,y,t)` alone suits shots with no identity object [user ruling
+  2026-12-18 after r41 / r42, n=2 each: ranks A2 >= B1 > A1 > B2 and H1 > A2 > H2 > B1; the
+  hybrid passed purity 12/12 and exported validator-clean GLBs; cost tracked self-tuning turns,
+  not quality; `experiments/r41-glsl-fn/`, `experiments/r42-hybrid/`].
 - A narrated 3D explainer runs narration -> plan -> shots -> compose: `<blender-shot-kit>`
   renders each shot from a spec JSON at the frame count the narration sets and hands back the
   clip + `sidecar.json` (numbers, per-frame anchor pixels); the lab composes, captions and labels
@@ -161,6 +225,27 @@ function demoTime(tf) {                  // film seconds since the demo started 
   Count bytes in any generator (X01 kit: `<works>/films\author-recorded-explainer\_scripts\youtube_kit.py`,
   which also emits chapters, SRT from the narration line times, and the cover).
 
+## §2a Changing part of a film [user 2027-01-02; lab, measured on `agent-blast-radius`, 108.6 s, 1080x1350]
+
+Every formal film renders with `render.py --revise` from its FIRST render on, so the next change has something to be
+compared with. It draws in parallel and finds by itself which 2 s chunks changed; frames equal those of a serial render
+(3,259 of 3,259). One render of that film: 324 s without it.
+
+| What changes | Steps | What moves | Render |
+|---|---|---|---|
+| a picture, a subtitle, one drawing | replace it, `render.py --revise` | its own seconds | one subtitle 32-38 s; 40 s of film changed 56-64 s |
+| one narration take | put only that wav in a folder: `tl.py voice <film> --import <dir> --swap`, `validate --static`, `resolve`, the film's own timing and mix scripts, `--revise` | its own line; a longer take pushes the next lines until their gaps absorb it | 0.3 s shorter: no other line moved, 5 s of picture changed, 32 s |
+| the sound only (level, mix, music) | new mix, `--revise` | nothing in the picture | 14-17 s |
+| a pause, the order, a section | edit the timeline, then as for a take, without `--swap` | everything after it | half a second added at 19 s: 72 s of film shifted, about 20 s of it new pictures (counted before `new` was narrowed to exclude only moved stretches), 65 s |
+| a shared rule set (FK-R-18 stale) | `works_contract.py remount`, `--revise` | nothing | not timed alone; the same work as sound only |
+
+- Review after it: `review.py revise <film>` writes before/after sheets of only the changed seconds and the key frames in
+  them (13 s for 40 s of change); then `works_contract.py review`, `review.py verdict <film> --note F`, `deliver`.
+- A pause longer by a whole number of frames keeps later pictures identical, so they need no second look; other lengths do not.
+- The probe draws every 5th frame: after touching something shown for 4 frames or fewer, use `--revise full`.
+- Keep test copies of the film out of its folder: `deliver` takes the newest `final.mp4` under it, or name `--candidate`.
+- `assets/sources.md` is part of the approved timeline: a note about how a picture was taken goes beside the picture.
+
 ## §3 Review loop [lab + reelmimic]
 
 0. Start from the file check: `check.md` beside the film (blocking rows, then "needs a look"
@@ -180,9 +265,13 @@ function demoTime(tf) {                  // film seconds since the demo started 
    reason, e.g. a 6 px sine bob with a 4.8 s period; a content float such as a boat on water is declared
    in `pulses`), state facts missing from their clip (QF-7), required
    assets too brief, cropped or stretched (QF-8). Fix what it lists and rescan; it never judges looks.
-   Two rows are look items, not errors (lab 2026-11-29, E1): text resting partly out of frame,
-   clipped by an ancestor or overlapping another text (QF-9; real positive: r17 H's ghost "URL"
-   cut at the edge), and a number held at 0 before it counts (QF-10). Read the frame at each
+   Three rows are look items, not errors (lab 2026-11-29, E1; QF-11 lab 2026-12-16): text resting
+   partly out of frame, clipped by an ancestor or overlapping another text (QF-9; real positive:
+   r17 H's ghost "URL" cut at the edge), a number held at 0 before it counts (QF-10), and text
+   outside the safe box (QF-11: inside the frame but past the 90 % action-safe box, or the 80 %
+   title-safe box for the largest text or `data-role="title"`; real positives: lyric cards and
+   number cards hugging an edge; edge chrome such as a nav bar or source line lists as design).
+   Read the frame at each
    listed time; a deliberate exit or a dial at rest stays (s9 has both). Their thresholds are
    tunable (`params.pagescan` in the lab's `tools/filmkit_rules.json`), never by hand: a read hit
    goes into `tools/pagescan_feedback.py` as a labelled case (true / false / design), and a
@@ -194,6 +283,9 @@ function demoTime(tf) {                  // film seconds since the demo started 
 3. Two severities: BLOCKER (seen once at normal size and speed: broken limb, white flash,
    clipped or wrong text, wrong number) and POLISH (needs pause or zoom). Only blockers fail
    a round. [reelmimic]
+3a. Order each round's findings by consequence and mark the first three 「本輪先修」 (fix
+   first); the rest stay listed, there is no cap, and every BLOCKER is fixed whatever its rank.
+   [ruled 2026-12-16, lab proposal `docs/提案單_外部製片提示詞的流程骨架_20261216.md` P3]
 4. From round 2, first check last round's fixes (before/after frames at the same second and
    spot), then new blockers only. Items only the user can give (assets, rulings, product
    facts) are listed under "waiting for you", not as defects. At most 3 rounds, then hand
@@ -210,14 +302,16 @@ function demoTime(tf) {                  // film seconds since the demo started 
    never a lone look (creative-brief CB-6) [2026-10-11, formal-path design
    `~/.claude/references/formal-path-governance-design.md` §4.3].
    `python -X utf8 ~/.claude/tools/design-axes-mount/works_contract.py review <item>` writes
-   `deliver/_review/side-by-side.png` (candidate 1 fps sheet left, the tag-picked approved sheet
-   right; `reference: none (…)` when no same-type approved film exists — then the verdict says
-   「無對照」) and `report.md` with the mount's fail list as a checklist, plus every lab ruling already
+   `deliver/_review/side-by-side.png` (candidate 1 fps sheet left, the approved sheet of the same
+   type right; `reference: none (…)` when no approved film has that type word or this film has none — then name one with
+   `--ref <id>`, or the verdict says 「無對照」) and `report.md` with the mount's fail list as a checklist, plus every lab ruling already
    carried into this skill (lab CLAUDE.md 〈Rulings〉 rows marked `(carried)`, collected from the file) as a
    POLISH checklist: kept / broken at which second / not applicable, never a BLOCKER (W35; user 2026-11-29
    「選A」, proposal Q5). The approved film is a
    comparison only: its frames and code never enter the workspace. The verdict
-   (`deliver/_review/verdict.md`, first line `reviewer:`) comes from someone other than the
+   (`deliver/_review/verdict.md`, first line `reviewer:`; a second reviewer never writes over it:
+   `review.py verdict` then writes `verdict-dispatcher.md`, and a reviewer who writes by hand and finds the
+   dispatcher's file there renames it to that name first) comes from someone other than the
    building session — in one session, a clean-context subagent reading the side-by-side
    (item 5). `works_contract.py deliver <item>` refuses until the verdict is newer than the
    candidate.

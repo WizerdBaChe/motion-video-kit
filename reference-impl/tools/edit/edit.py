@@ -30,10 +30,14 @@ def main():
     p = sub.add_parser("gen"); p.add_argument("film"); p.add_argument("--adapter", default="mock"); p.add_argument("--id", required=True)
     p.add_argument("--prompt", required=True); p.add_argument("--seed", type=int); p.add_argument("--seconds", type=float, default=2.0)
     p.add_argument("--kind", default="video", choices=["video", "image"]); p.add_argument("--size", default="1280x720")
-    p.add_argument("--gen-route", choices=["cutout-green", "native-ground"],
+    p.add_argument("--gen-route", choices=["cutout-green", "native-ground", "light-layers"],
                    help="required for --kind image (user ruling 2026-12-08): cutout-green for an object used on its own, "
-                        "native-ground for a whole frame; recorded as params.gen_route, checked by timeline TV-25")
+                        "native-ground for a whole frame; light-layers (user 2026-12-12) for one member of a locked "
+                        "frame whose lights are driven one by one; recorded as params.gen_route, checked by timeline TV-25")
     p.add_argument("--ground", help="#rrggbb, required with --gen-route native-ground")
+    p.add_argument("--layer-set", help="light-layers: the frame this image belongs to")
+    p.add_argument("--layer-role", choices=["base", "null", "off"], help="light-layers: base, change-nothing control, or one light off")
+    p.add_argument("--light", help="light-layers role off: which light this edit turned off")
     p.add_argument("--fps", type=int, default=30); p.add_argument("--input", action="append", default=[])
     p = sub.add_parser("verify"); p.add_argument("film"); p.add_argument("ids", nargs="*")
     p = sub.add_parser("beatcut"); p.add_argument("film"); p.add_argument("--music", required=True)
@@ -54,8 +58,11 @@ def main():
         params = {}
         if a.kind == "image":
             if not a.gen_route:
-                ap.error("gen --kind image needs --gen-route cutout-green|native-ground (TV-25)")
-            params["gen_route"] = {"route": a.gen_route, **({"ground": a.ground} if a.ground else {})}
+                ap.error("gen --kind image needs --gen-route cutout-green|native-ground|light-layers (TV-25)")
+            params["gen_route"] = {"route": a.gen_route, **({"ground": a.ground} if a.ground else {}),
+                                   **({"set": a.layer_set} if a.layer_set else {}),
+                                   **({"role": a.layer_role} if a.layer_role else {}),
+                                   **({"light": a.light} if a.light else {})}
         rec = ADAPTERS[a.adapter]().generate(a.film, Request(asset_id=a.id, prompt=a.prompt, kind=a.kind, seconds=a.seconds,
                                                              size=a.size, fps=a.fps, seed=a.seed, inputs=a.input,
                                                              params=params))

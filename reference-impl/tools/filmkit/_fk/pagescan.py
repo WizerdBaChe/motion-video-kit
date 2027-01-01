@@ -452,48 +452,105 @@ def ink_centroid(rows: list[list[float]], x0: int, y0: int, x, y):
     return sx / m + x0 - x, sy / m + y0 - y, m
 
 
+def _read_dom(b, fps: int, ks: list[int], k0: int, font_stride: int, frames: list, fonts: list) -> None:
+    """Pass 1 over the frames ks: the DOM of each and, every font_stride frames from k0, the fonts per node."""
+    from .capture import first_family
+    pg = b.page
+    face_families = set(pg.evaluate(
+        "() => [...document.fonts].map(f => f.family.replace(/^[\"']|[\"']$/g, ''))"))
+    cdp = pg.context.new_cdp_session(pg)
+    cdp.send("DOM.enable")
+    cdp.send("CSS.enable")
+    for k in ks:
+        b.seek(Fraction(k, fps))
+        dom = pg.evaluate(READ_JS)
+        texts = [el + [None, None, 0.0] for el in dom["text"]]
+        frames.append({"k": k, "text": texts, "xf": dom["xf"], "asset": dom["asset"], "canvas": dom["canvas"],
+                       "tr": dom["tr"]})
+        if (k - k0) % font_stride == 0:
+            root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
+            for el in dom["text"][:300]:
+                q = cdp.send("DOM.querySelector", {"nodeId": root, "selector": f'[data-qf="{el[0]}"]'})
+                nid = q.get("nodeId")
+                if not nid:
+                    continue
+                fl = cdp.send("CSS.getPlatformFontsForNode", {"nodeId": nid}).get("fonts", [])
+                first = first_family(el[8])
+                fonts.append({"k": k, "id": el[0], "text": el[1], "first": first,
+                              "major": font_majority(fl), "verdict": font_verdict(first, face_families, font_majority(fl))})
+    cdp.detach()
+
+
+def _read_part(part: tuple) -> tuple[list, list]:
+    """One piece of pass 1 in its own process and its own browser."""
+    from .capture import PlaywrightBackend
+    page, size, fps, ks, k0, font_stride, timeout_s, gpu, piece = part
+    b = PlaywrightBackend("pagescan")
+    b.gpu = gpu
+    frames: list = []
+    fonts: list = []
+    b.open(Path(page), *size)
+    try:
+        b.load(timeout_s)
+        b.page.evaluate("""(piece) => { let n = 0; for (const el of document.body.querySelectorAll('*')) el.dataset.qf = 'q' + n++;
+            window.__qfn = piece * 1000000; }""", piece)
+        _read_dom(b, fps, ks, k0, font_stride, frames, fonts)
+    finally:
+        b.close()
+    return frames, fonts
+
+
 def read_page(page: Path, duration: float, size: tuple[int, int], fps: int, stride: int, font_stride: int,
-              t0: float = 0.0, t1: float | None = None, timeout_s: float = 30.0):
+              t0: float = 0.0, t1: float | None = None, timeout_s: float = 30.0, gpu: bool = False,
+              info: dict | None = None, jobs: int = 1, keep: dict | None = None,
+              changed: list[int] | None = None):
     """Pass 1 seeks every stride-th frame in [t0, t1] and reads the DOM and, every font_stride frames, the
     per-node fonts. Pass 2 re-seeks only the frames inside a QF-1c drift segment and reads the ink centroid
     of those text rects from a clipped screenshot (a page is a pure function of time, so the rect read in
-    pass 1 is the rect painted in pass 2). Raises the kit's typed errors on load failure."""
+    pass 1 is the rect painted in pass 2). Raises the kit's typed errors on load failure. jobs > 1: pass 1 is split
+    over that many processes; each stamps the page's elements in document order first, so an id means the same
+    element in all of them, and elements the page makes later get ids of their own (track_ids joins those by text). keep = the raw read of the
+    render before this one: only the frames in `changed` are read again and the rest come from it, when it was read in
+    stamped pieces of a page with the same elements; otherwise everything is read."""
     import copy
-    from .capture import PlaywrightBackend, first_family
+    from .capture import PlaywrightBackend
     w, h = size
     b = PlaywrightBackend("pagescan")
+    b.gpu = gpu   # same adapter as the render it follows: software GL is 4-9x slower on WebGL pages (r41)
     frames, fonts = [], []
     b.open(page, w, h)
+    if info is not None:
+        info["gpu_requested"] = gpu
+        info["webgl_renderer"] = getattr(b, "webgl_renderer", None)
     try:
         b.load(timeout_s)
         pg = b.page
         if pg is None:
             raise RuntimeError("pagescan: the backend opened no page")
-        face_families = set(pg.evaluate(
-            "() => [...document.fonts].map(f => f.family.replace(/^[\"']|[\"']$/g, ''))"))
         k0 = round(t0 * fps)
         k1 = round((duration if t1 is None else t1) * fps) - (1 if t1 is None else 0)
-        cdp = pg.context.new_cdp_session(pg)
-        cdp.send("DOM.enable")
-        cdp.send("CSS.enable")
-        for k in range(k0, k1 + 1, stride):
-            b.seek(Fraction(k, fps))
-            dom = pg.evaluate(READ_JS)
-            texts = [el + [None, None, 0.0] for el in dom["text"]]
-            frames.append({"k": k, "text": texts, "xf": dom["xf"], "asset": dom["asset"], "canvas": dom["canvas"],
-                           "tr": dom["tr"]})
-            if (k - k0) % font_stride == 0:
-                root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
-                for el in dom["text"][:300]:
-                    q = cdp.send("DOM.querySelector", {"nodeId": root, "selector": f'[data-qf="{el[0]}"]'})
-                    nid = q.get("nodeId")
-                    if not nid:
-                        continue
-                    fl = cdp.send("CSS.getPlatformFontsForNode", {"nodeId": nid}).get("fonts", [])
-                    first = first_family(el[8])
-                    fonts.append({"k": k, "id": el[0], "text": el[1], "first": first,
-                                  "major": font_majority(fl), "verdict": font_verdict(first, face_families, font_majority(fl))})
-        cdp.detach()
+        ks = list(range(k0, k1 + 1, stride))
+        dom = pg.evaluate("() => [...document.body.querySelectorAll('*')].map(e => e.tagName + '#' + e.id).join()")
+        if info is not None:
+            info["stamped_dom"] = dom if jobs > 1 else None
+        if jobs > 1 and keep and changed is not None and keep.get("stamped_dom") == dom:
+            held = {f["k"] for f in keep["frames"]} - set(changed)
+            frames = [f for f in keep["frames"] if f["k"] in held and k0 <= f["k"] <= k1]
+            fonts = [f for f in keep["fonts"] if f["k"] in held and k0 <= f["k"] <= k1]
+            ks = [k for k in ks if k not in held]
+        if jobs > 1 and ks:
+            import concurrent.futures as cf
+            size_ = max(30, -(-len(ks) // (jobs * 3)))            # short pieces: a heavy section does not hold one process
+            parts = [(str(page), (w, h), fps, ks[i:i + size_], k0, font_stride, timeout_s, gpu, 1 + i // size_)
+                     for i in range(0, len(ks), size_)]
+            with cf.ProcessPoolExecutor(min(jobs, len(parts))) as ex:
+                for fr, fo in ex.map(_read_part, parts):
+                    frames += fr
+                    fonts += fo
+            frames.sort(key=lambda f: f["k"])
+            fonts.sort(key=lambda f: f["k"])
+        elif ks:
+            _read_dom(b, fps, ks, k0, font_stride, frames, fonts)
         # pass 2: pixels only where the DOM shows a drift (design §2 correction)
         tracked = copy.deepcopy(frames)
         track_ids(tracked)

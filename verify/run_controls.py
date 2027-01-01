@@ -22,6 +22,9 @@ deliberately broken copy, so a pass here cannot be a gate that never fires):
   K8   the worked example (films/fanout-pool-explainer): tl.py validate/resolve/validate on a temp copy gives
        0 blocking rows | the same copy with decisions.energy.value set to "frantic" (outside the schema enum)
        gives 1 blocking row (exit 2)
+  K9   the revision lane: filmkit selftest --only FK-REV-1,FK-REV-2,FK-REV-3 (an edit redraws only its chunks and the
+       frames equal a full render's) | the same on a copy whose probe never sees a changed frame FAILS it
+  K10  storyboard_build selftest
 Needs: Python 3.12, numpy 2.5.2 or newer (the screenlines selftest fails on 2.2.6), scipy, matplotlib, opencv-python-headless, pillow, playwright (+ chromium), OpenTimelineIO,
 ffmpeg and ffprobe on PATH. The mutants run on temp copies; the positive runs use reference-impl/ in place with
 bytecode writing off. The controls make no network calls except a loopback probe of 127.0.0.1:8188 (local ComfyUI; skipped when absent) and run with an empty HOME / USERPROFILE /
@@ -232,6 +235,13 @@ def main() -> int:
         k7()
     if want("K8"):
         k8()
+    if want("K9"):
+        rev = ["tools/filmkit/selftest.py", "--only", "FK-REV-1,FK-REV-2,FK-REV-3"]
+        selftest_control("K9", "revision lane (render.py --revise)", rev, r"^selftest:")
+        mutant_control("K9-neg", "revision lane whose probe never sees a changed frame", "tools/filmkit/_fk/revise.py",
+                       'if any(self.old["sha256"][i] != s for', 'if any(False for', ["tools/filmkit/selftest.py", "--only", "FK-REV-1"])
+    if want("K10"):
+        selftest_control("K10", "storyboard_build selftest", ["tools/storyboard_build.py", "--selftest"], r"storyboard_build selftest:")
     bad = [r for r in results if not r[4]]
     print(f"\n{len(results) - len(bad)} of {len(results)} control rows OK" + (f"; FAILED: {[r[0] for r in bad]}" if bad else ""))
     return 1 if bad else 0
