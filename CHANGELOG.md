@@ -12,7 +12,7 @@ Refresh from the origin, a new minor because the tools gained capabilities. The 
 - Revision lane for changing part of a finished film. `render.py --revise` draws in parallel in 2 s chunks and redraws
   only the chunks that changed since the last `--revise` render; `render.json` `revise` lists the changed seconds; the page
   scan reads only those. `tl.py voice --import <dir> --swap` replaces single narration takes and keeps the start of every
-  other line. `review.py revise` writes before/after sheets of the changed seconds only. Measured times: EVIDENCE.
+  other line unless a longer take has to push the next ones. `review.py revise` writes before/after sheets of the changed seconds only. Measured times: EVIDENCE.
 - `tl.py voice --import`: recorded narration with its measured length, tied to the words it was recorded from (TV-12).
 - `tools/storyboard_build.py`: a storyboard JSON whose key frames name narration lines, not seconds, to
   `film.timeline.json`.
@@ -28,8 +28,9 @@ Refresh from the origin, a new minor because the tools gained capabilities. The 
 
 - Colour: films and edits are converted with BT.709 and the file says so. Files rendered before had BT.601 values and no
   tag; six flat test colours were up to 12 of 255 off in players that read HD as BT.709.
-- Review: an unfilled round, an unanswered blocker of an earlier round, and a gate whose last round the maker wrote no
-  longer read as PASSED (`UNFILLED`, `ANSWERED`, `SELF_REVIEWED`); the three-round cap counts per author; another
+- Review: an unfilled round (`UNFILLED`), an unanswered blocker of an earlier round (`OPEN`) and a gate whose last round
+  the maker wrote (`SELF_REVIEWED`) no longer read as PASSED; a gate whose blockers are answered but not looked at again
+  reads `ANSWERED`, not `OPEN`; the three-round cap counts per author; another
   reviewer's `verdict.md` is kept.
 - Page scan: rows that could not be read print `undetermined`, not 0; `--gpu` reaches the scan.
 - Timeline: a recording missing from a version folder reads as unverified, not tampered; only product film types are asked
@@ -39,7 +40,7 @@ Refresh from the origin, a new minor because the tools gained capabilities. The 
 
 - Controls: 17 of 17 rows (timeline selftest 368, review 165, edit 84, filmkit smoke 51, 160 shipped files).
 - The filmkit kit hash moved: the first `--revise` render after an update draws everything.
-- Declared edit E20 and three path rules (spec section 9).
+- Declared edits E20 and E21 and three path rules (spec section 9).
 
 ### Not claimed
 

@@ -206,7 +206,7 @@ state an unvalidated rule as a proven one.
    rows, product fidelity and seen-once defects may BLOCK; after round 3 the best version ships
    with the open items listed; what the maker's dispatch packet carries and never carries is
    `rules/creative-brief.md` CB-9 (for a film: the author's words, tagged and checked with
-   `python -X utf8 ~/.claude/tools/user-words/user_words.py check <packet>`, which exits 0 before the packet goes out;
+   `python -X utf8 ~/.claude/tools/user-words/user_words.py check <packet>` (origin tool, not shipped: compare the quotes by hand), which exits 0 before the packet goes out;
    storyboard, `inputs/design-axes.md`, assets with K,
    narration and timing data, this film's own rejected rounds, the series frame, and
    `inputs/carried-rulings.md` — the lab rulings `works_contract.py open` writes so the maker reads
@@ -232,7 +232,7 @@ state an unvalidated rule as a proven one.
    **A change to part of a delivered film is a revision, not a new version** (user 2027-01-02:
    「做完整快線 只重畫改到的秒數，審查也只看改到的地方」, 「應該是要能只換掉一點東西其他都不動到也不用動才對」):
    a picture, a narration take, a subtitle, a pause, with the concept, the look and the section order kept.
-   Opens no gate round. Table of the three cases, commands and times: `references/build-and-export.md` §2a. The
+   Opens no gate round. Table of the cases, commands and times: `references/build-and-export.md` §2a. The
    change is made in the film's own complete table and files, never beside them. A small one goes to a FRESH
    maker with the files to touch and the user's words, not to the maker that carries the whole film's history.
 

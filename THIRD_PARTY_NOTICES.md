@@ -1,6 +1,6 @@
 # Third-party notices
 
-Checked on 2026-12-10 (v1.1.0) and again for v1.2.0 on 2027-01-02 (one idea source added; the shipped third-party files are unchanged since v1.0.0). Everything else in this repository is the author's own work (see `LICENSE`,
+Checked on 2026-12-10 (v1.1.0) and again for v1.2.0 on 2027-01-02 (idea sources added below; the shipped third-party files are unchanged since v1.0.0). Everything else in this repository is the author's own work (see `LICENSE`,
 `LICENSE-DOCS`). Facts below were checked against the shipped files of `reference-impl/` and against the
 installed package metadata on the machine that produced `verify/controls_run.txt`.
 
@@ -46,6 +46,11 @@ from its project and check its licence yourself.
 - `reference-impl/skills/motion-video/references/rhythm-transitions-camera.md` and `reference-impl/docs/production-order.md`:
   the sound bridge (J-cut, L-cut), the speed ramp and the one-subject-per-shot field were taken as ideas, no text copied, from
   iart-ai/motion-design-skills (MIT at commit `1af52293e16d104cf95e2f56f8b13b73a1e5d476`, read 2026-12-31).
+- Public posts taken as ideas only, no text, picture or code copied (read 2026-12-12):
+  the light-by-light subtraction behind `reference-impl/tools/edit/light_layers.py` from a Threads post
+  (https://www.threads.com/share/BAEYRgQ0I0); the camera-move names in `reference-impl/docs/production-order.md` D0 from an X
+  post by linlin454136 (https://x.com/linlin454136/status/2131412646390018081); the framing fields and the tonality row from
+  seeconvm's X article "Motion Design with Fable 5.2".
 - `reference-impl/tools/filmkit_rules.json`: the loudness target values cite the published EBU R128
   recommendation and platform documents as sources, each with a `review_when` line; they are numbers, not copied text.
 

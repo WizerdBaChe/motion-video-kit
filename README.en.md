@@ -136,6 +136,7 @@ Do not change the verdict of any check; report any mismatch to me.
 |---|---|
 | "make a product intro", "make a hype ad", "make a narrated explainer" | the agent asks purpose, audience and energy first; writes a director sheet for your approval; then builds, exports, measures and reviews |
 | "how should sections change, which transition, how should the camera move" | it reads the rhythm, transition and camera rules and answers with evidence-tiered advice |
+| "I re-recorded this line", "swap this picture", "fix this subtitle" | it replaces only that, redraws only the seconds that changed and reviews only those (`render.py --revise`, `tl.py voice --swap`, `review.py revise`) |
 | "measure whether this film follows the beat" | it calls the matching instrument (beat alignment, narration lock, motion density...) |
 
 ### Without an agent: look at a director sheet yourself
@@ -185,7 +186,7 @@ flowchart LR
 | one subtitle | 32-38 s | about 2 s |
 | one narration line retaken (0.3 s shorter) | 32 s | that line's 5 s; no other line moves |
 | the sound only | 14-17 s | no picture |
-| half a second more pause near the start | 65 s | the 72 s after it all shift |
+| half a second more pause near the start | 65 s | everything after it shifts; 72 s of the film change |
 
 - These are output times, not the time spent on the edit itself. The first output draws everything, about 65 s.
 - Every 5th frame is compared, so a change shown for 4 frames or fewer can be missed; use `--revise full` after touching one.

@@ -56,7 +56,7 @@ python -X utf8 kit/filmkit/render.py build/index.html -o build/final.mp4 --plan 
   short, use `--revise full`, which draws every frame, still in parallel. `--jobs N` sets the number of processes
   (default: half the processors, 12 at most, fewer when memory is short). An edit of the kit starts over.
   Measured on a 108.6 s, 1080x1350 canvas film (2027-01-02, 32 threads): frame by frame 324 s; `--revise` first 65 s,
-  a sound swap 14-16 s, one subtitle 32-34 s, 62 % of the chunks 64 s; frames identical to the serial render (3,259 of 3,259).
+  a sound swap 14-17 s, one subtitle 32-38 s, 62 % of the chunks 56-64 s; frames identical to the serial render (3,259 of 3,259).
 - Run in the foreground and give your own command timeout more time than the render needs.
 - The output name is written only after the file is verified. A failed or interrupted run keeps the previous
   output untouched; it is then reported as stale until a run succeeds.

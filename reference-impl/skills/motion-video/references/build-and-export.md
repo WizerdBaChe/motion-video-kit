@@ -239,6 +239,7 @@ compared with. It draws in parallel and finds by itself which 2 s chunks changed
 | a pause, the order, a section | edit the timeline, then as for a take, without `--swap` | everything after it | half a second added at 19 s: 72 s of film shifted, about 20 s of it new pictures (counted before `new` was narrowed to exclude only moved stretches), 65 s |
 | a shared rule set (FK-R-18 stale) | `works_contract.py remount`, `--revise` | nothing | not timed alone; the same work as sound only |
 
+- `works_contract.py` (the `remount`, `review` and `deliver` steps here) is an origin tool and is not shipped.
 - Review after it: `review.py revise <film>` writes before/after sheets of only the changed seconds and the key frames in
   them (13 s for 40 s of change); then `works_contract.py review`, `review.py verdict <film> --note F`, `deliver`.
 - A pause longer by a whole number of frames keeps later pictures identical, so they need no second look; other lengths do not.

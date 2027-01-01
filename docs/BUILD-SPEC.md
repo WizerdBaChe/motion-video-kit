@@ -138,9 +138,9 @@ applied with an expected hit count; a count that does not match stops the build.
 
 **Neutral wording (regex rules, counts pinned):** a book-project name (5 occurrences) -> "a book project"; the
 upper-case identifier derived from that name in one selftest (4 occurrences) -> `BOOK_V1`; two other private
-project names (3 and 4 occurrences) -> neutral descriptions; an outside writer's handle (4 occurrences) -> "an outside article".
+project names (3 and 4 occurrences) -> neutral descriptions.
 
-**Declared edits (single anchors, count 1 each; E1 to E20; E11 to E13 are 5 anchors and E16 is 3 anchors):**
+**Declared edits (single anchors, count 1 each; E1 to E21; E11 to E13 are 5 anchors and E16 is 3 anchors):**
 
 | id | file | what changed |
 |---|---|---|
@@ -163,6 +163,7 @@ project names (3 and 4 occurrences) -> neutral descriptions; an outside writer's
 | E18 | `tools/review/checklists.json` | a private summary file name in a checklist's source note -> "the session summary" |
 | E19 | `tools/edit/README.md` | the control count in the selftest sentence is replaced by the v1.2.0 run's 84 |
 | E20 | `tools/work-structure/reluse.py` | the folder searched by default, the origin machine's works root -> the current folder (`--root` names another) |
+| E21 | `skills/motion-video/SKILL.md`, `references/build-and-export.md` | two origin tools a step names (`user_words.py`, `works_contract.py`) get a "not shipped" note |
 | E6 | `tools/timeline/selftest.py` | the control that expects a 40-hex commit id in a stamp is conditioned on a git checkout, so it holds in a plain source archive |
 
 **Derived file:** `films/fanout-pool-explainer/assets/research.md` is generated from the `research:` claim texts of the

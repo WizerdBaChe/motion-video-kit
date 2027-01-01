@@ -56,7 +56,7 @@ booms and impacts, never tried on recorded sfx; cite with those limits, never as
 
 ## Sync with the lab
 
-The lab leads; this skill follows. lab-sync: `c082664` (2026-10-10: D18 thresholds and end hold 1.5-2.5 s; r22 blind ratings, evidence on the viewer-info rule; 2026-10-09: filmkit M2-M3, licensed fonts; 2026-10-01: r18 rulings, T11,
+The lab leads; this skill follows. lab-sync: `fe5698f` (2026-10-10: D18 thresholds and end hold 1.5-2.5 s; r22 blind ratings, evidence on the viewer-info rule; 2026-10-09: filmkit M2-M3, licensed fonts; 2026-10-01: r18 rulings, T11,
 §2a motion intent, presentation renamed paged / continuous-stage; the lab's
 `material_source` axis is case labelling only, not taken into the skill). Watched by `~/.claude/tools/lab-skill-sync` (pair `motion-video`,
 system-hmi point `lab-skill-sync.motion-video`): a lab commit after that sha touching
