@@ -24,7 +24,7 @@
 - **Dependencies, no API key:** Python 3.12, numpy 2.5.2 or newer (the screenlines selftest fails on 2.2.6), scipy, matplotlib, opencv-python-headless, pillow,
   playwright (with Chromium), OpenTimelineIO, ffmpeg on PATH (`verify/requirements.txt`,
   `THIRD_PARTY_NOTICES.md`). Blocking each one in turn (`verify/fresh_clone_run.txt`): without matplotlib 10 of the
-  edit-route controls (the footage reading card) fail (@M@); without scipy the `cutdrivers` and
+  edit-route controls (the footage reading card) fail (K6, 73 of 83 hold); without scipy the `cutdrivers` and
   `springfit` selftests fail (K7); without OpenTimelineIO the edit-route selftest fails (K6). No API key is needed by any shipped tool. Optional inputs the edit route and its footage reading
   card use when present: a local ComfyUI (generated images), a checkout of the local-transcript-maker tool
   (`LTM_REPO`, transcripts), Windows OCR language packs (read through `tools/winocr.ps1`) and a Windows SAPI

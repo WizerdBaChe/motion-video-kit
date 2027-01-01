@@ -23,9 +23,9 @@ playwright 1.62.0、OpenTimelineIO 0.18.1、ffmpeg 在 PATH。以上為 `verify/
 | K9 | 改片快線（FK-REV-1 至 3）：12 pass, 0 fail；陽性對照 8。查的是：輸出的每一格和逐格輸出相同、改一處只重畫那幾塊並列出秒數、只換聲音不畫任何一格、壞掉的塊或頁面錯誤不會發佈舊畫面 | K9-neg：抽查永遠看不到差異的副本：FK-REV-1 有 1 項失敗（4 pass, **1 fail**），exit 1 |
 | K10 | `tools/storyboard_build.py --selftest`：11 pass, 0 fail | 內含 |
 
-**乾淨 clone 與相依套件封鎖（`verify/fresh_clone_run.txt`）：** 在空的 HOME、USERPROFILE、CLAUDE_CONFIG_DIR 下，clone 後（`6cff6ae`，審查修正後在 `5279006` 再跑一次，檔尾）執行控制項：14 of 14 OK，執行後 `git status` 乾淨；這台機器安裝的 numpy 是 2.2.6，所以 2.5.2 由 PYTHONPATH 提供（記在該檔第 2 行）。
-再各封鎖一個套件重跑（維護者的 control 資料夾裡 block_imports 工具的 PYTHONPATH 模式，以 `-I` 啟動的子程序不在封鎖範圍；每次的 `--probe` 兩行記在 `verify/fresh_clone_run.txt`）：封鎖 matplotlib → 13 of 14，K6 的 70 of 80 通過（edit 的素材閱讀卡 F2 有 10 項失敗）；封鎖 scipy → 13 of 14，K7 的 `cutdrivers` 與 `springfit` 兩支失敗；
-封鎖 OpenTimelineIO → 13 of 14，K6（edit selftest）失敗、沒有輸出控制項行數。所以 matplotlib、scipy 與 OpenTimelineIO 對各自的工具都不是選用（v1.0.0 時 matplotlib 對控制項是選用，本版素材閱讀卡之後不是）。opencv-python-headless、pillow、playwright 沒有逐一封鎖，沒有量。
+**乾淨 clone 與相依套件封鎖（`verify/fresh_clone_run.txt`）：** 在全新的 clone（`77e9229`）上執行，17 of 17 OK，執行後 `git status` 乾淨；控制項自己建立空的 HOME、USERPROFILE、CLAUDE_CONFIG_DIR。這一輪分成四組平行跑，再依編號接成一份。這台機器安裝的 numpy 是 2.2.6，所以 2.5.2 由 PYTHONPATH 提供。
+再各封鎖一個套件重跑（維護者的 control 資料夾裡 block_imports 工具的 PYTHONPATH 模式，以 `-I` 啟動的子程序不在封鎖範圍）：封鎖 matplotlib → 16 of 17，K6 的 73 of 83 通過（素材閱讀卡有 10 項失敗）；封鎖 scipy → 16 of 17，K7 的 `cutdrivers` 與 `springfit` 兩支失敗；
+封鎖 OpenTimelineIO → 16 of 17，K6（edit selftest）失敗、沒有輸出控制項行數。所以這三個套件對各自的工具都不是選用。opencv-python-headless、pillow、playwright 沒有逐一封鎖，沒有量。
 
 `--full` 另跑完整的 filmkit 自我測試（原環境 441 項，這個數字沿用原環境紀錄，本 repo 沒有重跑驗證；乾淨環境下需要作品契約目錄的檢查會回報 skip，所以數字不同，不計入）。
 
@@ -117,7 +117,7 @@ playwright 1.62.0、OpenTimelineIO 0.18.1、ffmpeg 在 PATH。以上為 `verify/
 - 不宣稱未隨附的原環境工具可用：`effects.py`（SKILL.md 引用的效果登錄）、`pagescan_feedback.py` 與其標註檔、收片感受檢查的隔離執行器、作品契約工具 `works_contract.py` 都沒有隨附。收片感受檢查的自動 `read`／`judge` 要用該執行器並呼叫付費模型（每次審片約 US$0.3–1.5）；手寫答案檔的路徑由 `selftest_reception.py` 以 stub 驗證，真實執行器沒有跑過。
 - 不宣稱 `tools/work-structure/` 有自己的自我測試：origin 的 README 引用的 `selftest.py` 與 Q012 校準對沒有隨附；函式庫只由 review 與 timeline 的自我測試間接行使。
 - 控制項的網路：沒有對外連線；唯一的連線是對本機 `127.0.0.1:8188` 的 ComfyUI 探測（`reference-impl/tools/edit/selftest.py:76`–`:79`）。
-- 14 列的 K6 在擋掉 matplotlib 的那次是 70/80（素材閱讀卡的 10 項控制失敗；分母是 `reference-impl/tools/edit/selftest.py:921` 的 `len(RESULTS)`，即該次實際記錄到的控制數，所以比正常的 81 少 1，沒有逐項查明是哪一項沒有被記錄），見 `verify/fresh_clone_run.txt`。
+- K6 在擋掉 matplotlib 的那次是 73/83（素材閱讀卡的 10 項控制失敗；分母是 `reference-impl/tools/edit/selftest.py:921` 的 `len(RESULTS)`，即該次實際記錄到的控制數，所以比正常的 84 少 1，沒有逐項查明是哪一項沒有被記錄），見 `verify/fresh_clone_run.txt`。
 - 控制項在 `reference-impl/` 原地執行正向檢查（突變版才用暫存副本），並關閉 bytecode 寫入；`--full` 會在存在時讀取 `~/.claude` 下的作品契約工具，
   不存在就略過那幾項。乾淨 clone 的紀錄附 `git status` 以證明沒有留下檔案。
 - 導演表的時長：範例片的分鏡標題寫 57.5 s（導演表 `film.end`），渲染命令用 59.5 s（`build_showcase.py` 的 `--duration`，含片尾停留）；兩者的關係是片尾停留 2.0 s 之差，渲染時間以頁面的實際長度為準。
